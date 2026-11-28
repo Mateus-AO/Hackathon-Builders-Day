@@ -1,19 +1,17 @@
 import { NextResponse } from "next/server";
 import { ClosureValidationError, getClosureStore, parseNewClosure } from "@/signals";
+import { storeUnavailable } from "./store-unavailable";
 
 export const dynamic = "force-dynamic";
 
 // Sem autenticação por enquanto: demo do hackathon.
-
-const STORE_UNAVAILABLE = { error: "Armazenamento de interdições indisponível" };
 
 /** Interdições cadastradas, ativas ou agendadas. */
 export async function GET() {
   try {
     return NextResponse.json({ closures: await getClosureStore().list() });
   } catch (error) {
-    console.error("Falha ao listar interdições", error);
-    return NextResponse.json(STORE_UNAVAILABLE, { status: 503 });
+    return storeUnavailable("listar", error);
   }
 }
 
@@ -37,7 +35,6 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json({ closure: await getClosureStore().add(input) }, { status: 201 });
   } catch (error) {
-    console.error("Falha ao salvar interdição", error);
-    return NextResponse.json(STORE_UNAVAILABLE, { status: 503 });
+    return storeUnavailable("salvar", error);
   }
 }

@@ -1,13 +1,13 @@
 import type { Closure } from "@/domain/types";
 import type { ClosureStore } from "./closure-store";
+import { createClosure } from "./closures";
+import { isRecord } from "./guards";
+import { parseClosure } from "./parse-closure";
 
 /** Abaixo do 1,5 s de `getSignals`, que espera a lista de interdições. */
 const TIMEOUT_MS = 1000;
 
 export type RedisClosureStoreOptions = { url: string; token: string; key?: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Interdições num hash do Redis (campo `id` → JSON), pela API REST do Upstash.
@@ -37,7 +37,7 @@ export function createRedisClosureStore({ url, token, key = "closures" }: RedisC
       const closures: Closure[] = [];
       for (let i = 0; i < flat.length; i += 2) {
         try {
-          closures.push(JSON.parse(String(flat[i + 1])) as Closure);
+          closures.push(parseClosure(JSON.parse(String(flat[i + 1]))));
         } catch {
           throw new Error(`Interdição ${String(flat[i])} corrompida no Redis`);
         }
@@ -45,7 +45,7 @@ export function createRedisClosureStore({ url, token, key = "closures" }: RedisC
       return closures;
     },
     async add(input) {
-      const closure: Closure = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+      const closure = createClosure(input);
       await command("HSET", key, closure.id, JSON.stringify(closure));
       return closure;
     },

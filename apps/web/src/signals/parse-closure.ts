@@ -1,4 +1,5 @@
-import type { ClosureKind, ClosureZone, NewClosure, SegmentMode } from "@/domain/types";
+import type { Closure, ClosureKind, ClosureZone, NewClosure, SegmentMode } from "@/domain/types";
+import { isRecord } from "./guards";
 
 /** Pedido de interdição fora do contrato `NewClosure`. */
 export class ClosureValidationError extends Error {
@@ -14,8 +15,8 @@ const fail = (message: string): never => {
   throw new ClosureValidationError(message);
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isClosureKind = (value: unknown): value is ClosureKind => KINDS.some((kind) => kind === value);
+const isSegmentMode = (value: unknown): value is SegmentMode => MODES.some((mode) => mode === value);
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
@@ -53,11 +54,11 @@ export function parseNewClosure(input: unknown): NewClosure {
   if (!isRecord(input)) return fail("A interdição precisa ser um objeto JSON");
 
   const { kind, reason, modes } = input;
-  if (!KINDS.includes(kind as ClosureKind)) return fail("`kind` precisa ser `planned` ou `operator`");
+  if (!isClosureKind(kind)) return fail("`kind` precisa ser `planned` ou `operator`");
   if (!isNonEmptyString(reason) || reason.trim().length > MAX_REASON_LENGTH) {
     return fail(`\`reason\` precisa ser texto não vazio de até ${MAX_REASON_LENGTH} caracteres`);
   }
-  if (!Array.isArray(modes) || modes.length === 0 || !modes.every((mode) => MODES.includes(mode))) {
+  if (!Array.isArray(modes) || modes.length === 0 || !modes.every(isSegmentMode)) {
     return fail("`modes` precisa listar ao menos um de bus, metro, vlt, walk");
   }
 
@@ -77,14 +78,23 @@ export function parseNewClosure(input: unknown): NewClosure {
   const approvedBy = parseOptionalText(input.approvedBy, "approvedBy");
 
   return {
-    kind: kind as ClosureKind,
+    kind,
     reason: reason.trim(),
-    modes: [...new Set(modes as SegmentMode[])],
+    modes: [...new Set(modes)],
     ...(zone && { zone }),
-    ...(stopIds && { stopIds: [...new Set(stopIds as string[])] }),
+    ...(stopIds && { stopIds: [...new Set(stopIds)] }),
     ...(startsAt && { startsAt }),
     ...(endsAt && { endsAt }),
     ...(eventId && { eventId }),
     ...(approvedBy && { approvedBy }),
   };
+}
+
+/** Valida uma interdição já gravada (lida de volta do Redis). */
+export function parseClosure(input: unknown): Closure {
+  const closure = parseNewClosure(input);
+  if (!isRecord(input) || !isNonEmptyString(input.id) || Number.isNaN(Date.parse(String(input.createdAt)))) {
+    return fail("Interdição gravada sem `id` ou `createdAt`");
+  }
+  return { ...closure, id: input.id, createdAt: String(input.createdAt) };
 }

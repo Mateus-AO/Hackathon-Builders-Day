@@ -32,7 +32,7 @@ if (signals.get(segment.id)?.blocked) {
 }
 ```
 
-`getSignals` aceita um lote de trechos; não chame uma vez por aresta. O stub aguenta o grafo inteiro, mas um serviço remoto tem 1,5 s para responder: mande só os trechos candidatos (calcule as rotas, consulte, descarte os bloqueados e recalcule).
+`getSignals` aceita um lote de trechos; não chame uma vez por aresta. O stub aguenta o grafo inteiro, mas um serviço remoto tem 1,3 s para responder (o `getSignals` inteiro fica abaixo de 1,5 s): mande só os trechos candidatos (calcule as rotas, consulte, descarte os bloqueados e recalcule).
 
 ## Stub e serviço remoto
 
@@ -50,7 +50,7 @@ POST $TRANSIT_SIGNAL_URL
 { "signals": { "<segment.id>": { "blocked": false, "riskScore": 0.4, "delaySeconds": 120, "reasons": ["..."] } } }
 ```
 
-`riskScore` (0 a 1) e `delaySeconds` são opcionais (ausentes ou `null`). Trecho omitido está livre. Se o serviço falhar (erro HTTP, resposta fora do formato ou mais de 1,5 s), `getSignals` **não** rejeita e não cai para o stub: segue só com as interdições, sem atrasos, e os trechos de ônibus ganham o motivo `MODEL_UNAVAILABLE_REASON`.
+`riskScore` (0 a 1) e `delaySeconds` são opcionais (ausentes ou `null`). Trecho omitido está livre. Se o serviço falhar (erro HTTP, resposta fora do formato ou mais de 1,3 s), `getSignals` **não** rejeita e não cai para o stub: segue só com as interdições, sem atrasos, e os trechos de ônibus ganham o motivo `MODEL_UNAVAILABLE_REASON`.
 
 ## Interdições (Gestor Público)
 
@@ -80,4 +80,4 @@ Corpo do `POST` (`NewClosure`):
 
 `kind`, `reason` (até 200 caracteres), `modes` e ao menos um entre `zone` e `stopIds` são obrigatórios. Sem autenticação por enquanto (demo).
 
-Para a aprovação valer em todas as instâncias da Vercel, as interdições ficam no Upstash Redis (integração do Marketplace da Vercel, que cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL`/`_TOKEN` também servem). Sem essas variáveis, ficam em memória e só valem na instância que recebeu o `POST` (bom para `npm run dev`). Se o Redis falhar, `getSignals` rejeita: perder uma interdição em silêncio mandaria passageiro para via fechada.
+Para a aprovação valer em todas as instâncias da Vercel, as interdições ficam no Upstash Redis (integração do Marketplace da Vercel, que cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL`/`_TOKEN` também servem). Sem essas variáveis, ficam em memória e só valem na instância que recebeu o `POST` (bom para `npm run dev`). A lista do Redis é reaproveitada por 1 s, porque uma consulta de rota chama `getSignals` várias vezes: aprovação feita em outra instância aparece em até 1 s. Se o Redis falhar, `getSignals` rejeita: perder uma interdição em silêncio mandaria passageiro para via fechada.

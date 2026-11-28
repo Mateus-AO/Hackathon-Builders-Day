@@ -1,5 +1,6 @@
 import type { Closure, NewClosure } from "@/domain/types";
 import { createRedisClosureStore } from "./closure-store-redis";
+import { createClosure } from "./closures";
 
 /** Interdições ativas, compartilhadas entre a API do Gestor Público e o roteamento. */
 export type ClosureStore = {
@@ -16,7 +17,7 @@ export function createMemoryClosureStore(): ClosureStore {
       return [...closures.values()];
     },
     async add(input) {
-      const closure: Closure = { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+      const closure = createClosure(input);
       closures.set(closure.id, closure);
       return closure;
     },
@@ -26,9 +27,36 @@ export function createMemoryClosureStore(): ClosureStore {
   };
 }
 
+/**
+ * Uma consulta de rota chama `getSignals` até 4 vezes: reaproveita a lista por
+ * `ttlMs`, para não ir ao Redis a cada vez. Mudança feita por este processo limpa
+ * na hora; aprovação vinda de outra instância aparece em até `ttlMs`.
+ */
+export function createCachedClosureStore(store: ClosureStore, ttlMs: number): ClosureStore {
+  let cached: { closures: Closure[]; expiresAt: number } | undefined;
+  return {
+    async list() {
+      if (cached && Date.now() < cached.expiresAt) return [...cached.closures];
+      const closures = await store.list();
+      cached = { closures, expiresAt: Date.now() + ttlMs };
+      return [...closures];
+    },
+    async add(input) {
+      cached = undefined;
+      return store.add(input);
+    },
+    async remove(id) {
+      cached = undefined;
+      return store.remove(id);
+    },
+  };
+}
+
+const REDIS_CACHE_TTL_MS = 1000;
+
 // Um por processo: em dev, a API do Gestor Público e o roteamento enxergam o mesmo store.
-let processStore: ClosureStore | undefined;
-const redisStores = new Map<string, ClosureStore>();
+let memoryStore: ClosureStore | undefined;
+let redisStore: { configKey: string; store: ClosureStore } | undefined;
 
 /** Nomes da integração Upstash na Vercel (`KV_*`) ou do próprio Upstash. */
 function redisConfig(env: Record<string, string | undefined>): { url: string; token: string } | undefined {
@@ -51,14 +79,12 @@ function redisConfig(env: Record<string, string | undefined>): { url: string; to
 export function getClosureStore(env: Record<string, string | undefined> = process.env): ClosureStore {
   const redis = redisConfig(env);
   if (!redis) {
-    processStore ??= createMemoryClosureStore();
-    return processStore;
+    memoryStore ??= createMemoryClosureStore();
+    return memoryStore;
   }
-  const cacheKey = `${redis.url} ${redis.token}`;
-  let store = redisStores.get(cacheKey);
-  if (!store) {
-    store = createRedisClosureStore(redis);
-    redisStores.set(cacheKey, store);
+  const configKey = `${redis.url} ${redis.token}`;
+  if (redisStore?.configKey !== configKey) {
+    redisStore = { configKey, store: createCachedClosureStore(createRedisClosureStore(redis), REDIS_CACHE_TTL_MS) };
   }
-  return store;
+  return redisStore.store;
 }

@@ -1,4 +1,4 @@
-import type { Closure, RouteSegment, TransitSignal } from "@/domain/types";
+import type { Closure, NewClosure, RouteSegment, TransitSignal } from "@/domain/types";
 import { distanceToPathMeters } from "./geo";
 
 function touchesStop(segment: RouteSegment, stopIds: readonly string[]): boolean {
@@ -21,4 +21,9 @@ export function closureSignal(closure: Closure, segment: RouteSegment, at: strin
     distanceToPathMeters(closure.zone.center, segment.geometry) <= closure.zone.radiusMeters;
   const hitsStop = closure.stopIds !== undefined && touchesStop(segment, closure.stopIds);
   return hitsZone || hitsStop ? { blocked: true, reasons: [closure.reason] } : undefined;
+}
+
+/** Dá `id` e `createdAt` a uma interdição recém-aprovada. */
+export function createClosure(input: NewClosure): Closure {
+  return { ...input, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
 }

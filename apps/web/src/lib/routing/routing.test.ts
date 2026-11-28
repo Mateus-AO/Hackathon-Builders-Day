@@ -106,6 +106,26 @@ describe("GTFS parser and synthetic multi-criteria routing", () => {
     expect(safest.reasons.some((r) => r.includes("alagamento"))).toBe(true);
   });
 
+  it("labels the safest route's risk as simulated only when signals are sample data", async () => {
+    // Todo trajeto chega ao destino por esta zona: a rota mais segura ainda tem risco.
+    const stub = createStubTransitSignalProvider([
+      {
+        center: { lat: -22.91, lng: -43.17 },
+        radiusMeters: 300,
+        modes: ["bus", "metro"],
+        signal: { blocked: false, riskScore: 0.4, reasons: ["Simulado: tumulto perto do destino"] },
+      },
+    ]);
+    const remote: TransitSignalProvider = { source: "remote", getSignals: stub.getSignals };
+    const safestReason = async (signalProvider: TransitSignalProvider) =>
+      (await planRoutes({ origin, destination, departAt }, { graph, signalProvider })).find(
+        (r) => r.category === "safest",
+      )!.reasons[0];
+
+    expect(await safestReason(stub)).toContain("menor exposição a risco (40%, simulado)");
+    expect(await safestReason(remote)).toContain("menor exposição a risco (40%)");
+  });
+
   it("prunes blocked segments and forces the engine to route around closures", async () => {
     const provider = createStubTransitSignalProvider([
       {

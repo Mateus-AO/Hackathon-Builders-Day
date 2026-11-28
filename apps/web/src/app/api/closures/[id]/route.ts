@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getClosureStore } from "@/signals";
+import { storeUnavailable } from "../store-unavailable";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +13,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   try {
     removed = await getClosureStore().remove(id);
   } catch (error) {
-    console.error("Falha ao remover interdição", error);
-    return NextResponse.json({ error: "Armazenamento de interdições indisponível" }, { status: 503 });
+    return storeUnavailable("remover", error);
   }
   return removed
     ? new NextResponse(null, { status: 204 })

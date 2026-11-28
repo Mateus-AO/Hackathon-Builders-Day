@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NewClosure } from "@/domain/types";
 import { getClosureStore } from "./closure-store";
 import { createRedisClosureStore } from "./closure-store-redis";
@@ -15,9 +15,13 @@ const closure: NewClosure = {
 };
 
 let server: Server | undefined;
+/** Comandos que o Upstash falso recebeu, na ordem. */
+let commands: string[] = [];
 afterEach(() => {
   server?.closeAllConnections();
   server?.close();
+  commands = [];
+  vi.useRealTimers();
 });
 
 type Reply = { status?: number; body: unknown };
@@ -26,6 +30,7 @@ type Reply = { status?: number; body: unknown };
 async function fakeUpstash(override?: () => Reply): Promise<string> {
   const hashes = new Map<string, Map<string, string>>();
   const run = ([command, key, ...args]: string[]): unknown => {
+    commands.push(command!);
     const hash = hashes.get(key!) ?? new Map<string, string>();
     hashes.set(key!, hash);
     if (command === "HSET") {
@@ -77,6 +82,7 @@ describe("Redis ClosureStore (Upstash REST)", () => {
     ["HTTP error", { status: 500, body: { error: "boom" } }],
     ["error body", { body: { error: "WRONGTYPE" } }],
     ["garbage value", { body: { result: ["abc", "{não é json"] } }],
+    ["JSON that is not a closure", { body: { result: ["abc", JSON.stringify({ kind: "operator" })] } }],
   ])("rejects instead of dropping closures: %s", async (_name, reply) => {
     const store = createRedisClosureStore({ url: await fakeUpstash(() => reply), token: TOKEN });
 
@@ -109,5 +115,27 @@ describe("getClosureStore", () => {
     const added = await getClosureStore({ KV_REST_API_URL: " ", KV_REST_API_TOKEN: TOKEN }).add(closure);
 
     expect(await getClosureStore({}).list()).toContainEqual(added);
+  });
+
+  it("reads Redis once for a burst of lists, and again after a local change", async () => {
+    const store = getClosureStore({ KV_REST_API_URL: await fakeUpstash(), KV_REST_API_TOKEN: TOKEN });
+
+    await store.list();
+    await store.list();
+    const added = await store.add(closure);
+
+    expect(await store.list()).toEqual([added]);
+    expect(commands.filter((command) => command === "HGETALL")).toHaveLength(2);
+  });
+
+  it("reads Redis again once the cache window passes, to see other instances' approvals", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const store = getClosureStore({ KV_REST_API_URL: await fakeUpstash(), KV_REST_API_TOKEN: TOKEN });
+
+    await store.list();
+    vi.setSystemTime(Date.now() + 5_000);
+    await store.list();
+
+    expect(commands.filter((command) => command === "HGETALL")).toHaveLength(2);
   });
 });
