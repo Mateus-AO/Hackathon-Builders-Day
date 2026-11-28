@@ -83,3 +83,28 @@ Corpo do `POST` (`NewClosure`):
 `POST` e `DELETE` exigem `Authorization: Bearer $GESTOR_TOKEN` (senão 401); `GET` é aberto. Sem `GESTOR_TOKEN`, a escrita fica liberada só fora do deploy (`npm run dev`, testes); na Vercel ela recusa tudo até a variável existir.
 
 Para a aprovação valer em todas as instâncias da Vercel, as interdições ficam no Upstash Redis (integração do Marketplace da Vercel, que cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL`/`_TOKEN` também servem). Sem essas variáveis, ficam em memória e só valem na instância que recebeu o `POST` (bom para `npm run dev`). A lista do Redis é reaproveitada por 1 s, porque uma consulta de rota chama `getSignals` várias vezes: aprovação feita em outra instância aparece em até 1 s. Se o Redis falhar, `getSignals` rejeita: perder uma interdição em silêncio mandaria passageiro para via fechada.
+
+## Chat (`POST /api/chat`)
+
+Canal web do agente. O WhatsApp chama `handleChatMessage` de `@/lib/chat/handle-chat` direto no webhook, com o telefone como `userId`; por HTTP, só `channel: "web"` é aceito. Tipos `ChatRequest` e `ChatResponse` em `src/domain/types.ts`.
+
+```
+POST /api/chat
+{ "channel": "web", "userId": "<id anônimo do navegador>", "text": "quero ir pra Lapa", "location": { "lat": -22.92, "lng": -43.23 } }
+
+200
+{ "status": "need_origin", "message": "Indo para Lapa. De onde você sai? ...", "routes": [], "avoidedClosures": [],
+  "sources": { "agent": "gateway", "signals": "stub" } }
+```
+
+`status` diz o que a tela faz: `need_origin` (mostre o botão de GPS), `need_destination`, `not_found`, `routes`, `unavailable` (tente de novo). `message` é texto puro. Erros: 400 (fora do formato), 413 (texto acima de 500 caracteres ou body acima de 4 KB), 429 (mais de 10 mensagens por minuto por IP ou por `userId`).
+
+A conversa em andamento fica no Upstash (`KV_REST_API_URL`/`KV_REST_API_TOKEN`) por 30 min. Sem Redis, fica na memória da instância, e o chat segue sem memória quando o Redis falha.
+
+Quem responde, em ordem (`AGENT_PROVIDERS`, padrão `bridge,gateway,demo`):
+
+1. `bridge`: CLI no PC do Mateus por túnel (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_SECRET`); veja [tools/agent-bridge](../../tools/agent-bridge/README.md).
+2. `gateway`: `anthropic/claude-haiku-5-5` pelo AI Gateway. Na Vercel autentica sozinho; local, com `AI_GATEWAY_API_KEY` ou `vercel env pull`. Acima de 300 chamadas por hora, pula para o demo.
+3. `demo`: regras e o dicionário de lugares, sem modelo. Nunca falha.
+
+Lugares: primeiro o dicionário (`src/lib/chat/places.ts`, pontos do GTFS mais bairros e lugares conhecidos); se não achar, a coordenada do modelo, só dentro do município do Rio. A resposta sempre começa dizendo de onde para onde entendeu.
