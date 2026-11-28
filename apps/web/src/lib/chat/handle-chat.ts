@@ -1,6 +1,7 @@
 import type { AgentSource, ChatRequest, ChatResponse, ChatStatus, Place, RouteRequest } from "@/domain/types";
 import { planRoutesDetailed, type RoutingResult } from "@/lib/routing";
 import { AgentChain, type ChainLink } from "./agent/chain";
+import { extractByRules } from "./agent/demo";
 import { answerArrivalQuestion, parseArrivalQuestion } from "./arrivals";
 import { getDefaultGeocoder, type PlaceGeocoder } from "./geocode";
 import { isInRio, lookupPlace } from "./places";
@@ -70,7 +71,9 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
   const key = `${input.channel}:${input.userId}`;
 
   // "Quando chega o 006 no ponto X?": previsão do modelo de chegada, sem passar pelo agente.
-  const arrivalQuestion = parseArrivalQuestion(input.text);
+  // Pedido com origem e destino ("quando chego no Centro saindo de Copacabana?") é viagem: vai pro roteamento.
+  const trip = extractByRules({ text: input.text });
+  const arrivalQuestion = trip.origin && trip.destination ? null : parseArrivalQuestion(input.text);
   if (arrivalQuestion) {
     const here = input.location && isInRio(input.location) ? input.location : undefined;
     let answer = answerArrivalQuestion(arrivalQuestion, { location: here });
