@@ -39,8 +39,8 @@ async function ask(text: string, location: LatLng | undefined): Promise<ChatResp
     }
     return data as ChatResponse;
   } catch (cause) {
-    if (cause instanceof DOMException && cause.name === "TimeoutError") return "O Koé demorou demais para responder. Tente de novo.";
-    return "Sem conexão com o Koé. Confira a internet e tente de novo.";
+    if (cause instanceof DOMException && cause.name === "TimeoutError") return "O koé demorou demais para responder. Tente de novo.";
+    return "Sem conexão com o koé. Confira a internet e tente de novo.";
   }
 }
 

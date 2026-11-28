@@ -1,6 +1,6 @@
-# Koé — Rio Transit Super App
+# koé — Rio Transit Super App
 
-**Koé** is a two-mode Rio de Janeiro transit Super App:
+**koé** (always lowercase `k`, even at the start of headings and sentences) is a two-mode Rio de Janeiro transit Super App:
 1. **Passenger mode (`Passageiro` — Web + WhatsApp):** turns a passenger's free-text trip request into ranked multi-modal transit routes (bus, metro, VLT) weighted by predicted bus delays, external risk signals, and active closures.
 2. **Policymaker / Operator mode (`Gestor Público` — Track 1 Levels 1–3):** monitors predicted bus arrivals, detects or registers transit events, and lets a human operator approve, adjust, or reject AI-triaged alerts that immediately update routing and passenger notifications, while also producing the mandatory Prefeitura Trilha 1 arrival prediction deliverables.
 

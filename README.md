@@ -1,6 +1,6 @@
-# Koé · Hackathon-Builders-Day
+# koé · Hackathon-Builders-Day
 
-**[▶ Abrir o Koé](https://hackathon-builders-day.vercel.app)**: rotas de ônibus, metrô e VLT no Rio que desviam de interdições e riscos. Funciona no celular e no computador, sem login.
+**[▶ Abrir o koé](https://hackathon-builders-day.vercel.app)**: rotas de ônibus, metrô e VLT no Rio que desviam de interdições e riscos. Funciona no celular e no computador, sem login.
 
 Projeto do time no Builders Day 1565 × Taicor (28/11/2026). Tema: como os dados da frota podem melhorar o transporte no Rio.
 
