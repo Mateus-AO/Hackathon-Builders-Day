@@ -16,7 +16,7 @@ const INFO = {
   avoid: "Quando um trecho passa por uma área com alerta de risco alto, o koé procura um caminho que desvie dela e mostra as duas opções.",
   walk: "O koé dá preferência a rotas em que a caminhada, somando todos os trechos a pé, cabe nesse tempo. Se nenhuma couber, ele mostra a melhor opção e avisa quanto você vai andar.",
   modes: "O koé só monta rotas com os transportes marcados aqui.",
-  access: "Dá preferência a estações com elevador ou rampa e a ônibus com piso baixo. Esses dados vêm do GTFS oficial: o campo de acessibilidade de cada parada e de cada viagem. Onde a informação não existir, a rota mostra um aviso. Ainda não vale nesta versão de demonstração.",
+  access: "Dá preferência a estações com elevador ou rampa e a ônibus com piso baixo, sem escadas no caminho. Quando não tivermos certeza da acessibilidade de uma parada, a rota avisa.",
   bairros: "Os avisos e as áreas de risco mostrados no app se concentram nesses bairros e nos vizinhos deles.",
   nearRoutes: "Inclui também os bairros por onde suas rotas salvas passam. Por exemplo, Flamengo, Catete e Glória no caminho de Botafogo para a Lapa.",
   theme: "Claro é o padrão. Noite carioca deixa o fundo azul-noite com o roxo do koé em destaque. Escuro usa um fundo quase preto, que cansa menos a vista e gasta menos bateria. As cores das linhas e dos alertas continuam as oficiais em todos.",
