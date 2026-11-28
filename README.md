@@ -2,7 +2,7 @@
 
 Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ônibus, metrô e VLT) integrados ao monitoramento de frota da Prefeitura do Rio.
 
-**Deploy no ar:** [https://hackathon-builders-day.vercel.app](https://hackathon-builders-day.vercel.app) (passageiro sem login) e [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) (painel do Gestor Público com leitura aberta e escrita protegida por token).
+**Deploy no ar:** [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app) (passageiro sem login) e [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (painel do Gestor Público com leitura aberta e escrita protegida por token).
 
 ## Identificação
 
@@ -52,7 +52,7 @@ O projeto usa um monorepo com duas partes em `apps/` e uma ponte local opcional 
 
 Nenhum candidato detectado ou triado pela IA vira aviso ao passageiro ou interdição automaticamente:
 
-- O painel web em [`/gestor`](https://hackathon-builders-day.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) permite ler eventos, interdições, avisos e CSVs sem login. Para rodar detecção no replay, cadastrar evento manual, registrar decisão ou criar e encerrar interdições, o operador informa o `GESTOR_TOKEN` no topo da tela (salvo apenas no `localStorage` do navegador e enviado no header `Authorization: Bearer`).
+- O painel web em [`/gestor`](https://hackathon-builders-day-delta.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) permite ler eventos, interdições, avisos e CSVs sem login. Para rodar detecção no replay, cadastrar evento manual, registrar decisão ou criar e encerrar interdições, o operador informa o `GESTOR_TOKEN` no topo da tela (salvo apenas no `localStorage` do navegador e enviado no header `Authorization: Bearer`).
 - Cada evento pendente recebe uma decisão única em `POST /api/events/{id}/decision` com `verdict` (`aceitou`, `ajustou` ou `rejeitou`), nome do operador, texto final e interdição opcional (`closure`).
 - A decisão fica gravada e sai nos CSVs em `GET /api/events/eventos.csv` e `GET /api/events/decisoes.csv` (com botões de download direto no painel `/gestor`).
 - Quando a decisão gera texto final, o aviso aparece em `GET /api/alerts` (exibido na aba **Riscos** do passageiro e em `/gestor`), dispara alerta proativo no WhatsApp via WAHA em segundo plano (`after()`) somente para `WAHA_ALERT_CHAT_IDS` e passageiros que enviaram `avisar` (com prefixo `[Replay AAAA-MM-DD]` para eventos do replay e rótulo `Buraco na operação` para `buraco`) e, se trouxer `closure`, bloqueia os trechos afetados no roteamento em até 1 segundo via Upstash Redis. O operador também pode criar ou encerrar interdições diretas em `/gestor` (`POST /api/closures` e `DELETE /api/closures/{id}`).
@@ -83,12 +83,12 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 
 ## Deploy e como testar
 
-- **Modo Passageiro:** [https://hackathon-builders-day.vercel.app](https://hackathon-builders-day.vercel.app) (sem login)
-- **Modo Gestor Público:** [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) (leitura aberta; o acesso de demonstração `GESTOR_TOKEN` para ações de escrita é enviado aos jurados por canal privado)
+- **Modo Passageiro:** [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app) (sem login)
+- **Modo Gestor Público:** [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (leitura aberta; o acesso de demonstração `GESTOR_TOKEN` para ações de escrita é enviado aos jurados por canal privado)
 
 ### Passo a passo no navegador (fluxo do passageiro)
 
-1. Abra [https://hackathon-builders-day.vercel.app](https://hackathon-builders-day.vercel.app). Não há login.
+1. Abra [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app). Não há login.
 2. Clique no campo **Para onde você vai?** (`Ex.: quero ir pra Lapa`).
 3. Digite `Quero ir pra Lapa saindo de Botafogo` (ou clique no botão de sugestão com esse texto) e envie.
 4. Confira o resultado na tela:
@@ -100,7 +100,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 
 ### Passo a passo no navegador (painel do Gestor Público em `/gestor`)
 
-1. Abra [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) ou clique em **Modo Gestor Público →** no rodapé da tela inicial.
+1. Abra [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) ou clique em **Modo Gestor Público →** no rodapé da tela inicial.
 2. Sem token, você já pode inspecionar a fila de eventos, as interdições ativas, os avisos publicados e baixar `eventos.csv` e `decisoes.csv`.
 3. Para testar a detecção, a triagem e a decisão humana, cole o acesso de demonstração (`GESTOR_TOKEN`, enviado aos jurados por canal privado) no campo **Token do gestor (GESTOR_TOKEN)** e informe seu nome no campo **Operador**.
 4. Em **Rodar detecção no GPS gravado**, escolha a linha (`483` ou `557`) e um **Instante simulado (BRT)** na janela de sábado 21/11/2026 (10h20 a 11h30) e clique em **Rodar detecção**. O detector `regras-gps-v1` gera os candidatos e o modelo de triagem avalia o lote.
@@ -112,7 +112,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 1. **Pedir rotas em linguagem natural (`POST /api/chat`):**
 
 ```sh
-curl -sS -X POST https://hackathon-builders-day.vercel.app/api/chat \
+curl -sS -X POST https://hackathon-builders-day-delta.vercel.app/api/chat \
   -H 'content-type: application/json' \
   -d '{"channel":"web","userId":"jurado-1","text":"Quero ir pra Lapa saindo de Botafogo"}'
 ```
@@ -122,17 +122,17 @@ Onde conferir o resultado: o JSON devolve `"status":"routes"`, `message` inician
 2. **Calcular rotas direto por coordenadas sem LLM (`POST /api/routes`, usado no link do mapa do WhatsApp):**
 
 ```sh
-curl -sS -X POST https://hackathon-builders-day.vercel.app/api/routes \
+curl -sS -X POST https://hackathon-builders-day-delta.vercel.app/api/routes \
   -H 'content-type: application/json' \
   -d '{"origin":{"location":{"lat":-22.9519,"lng":-43.1822},"name":"Botafogo"},"destination":{"location":{"lat":-22.9132,"lng":-43.1797},"name":"Lapa"}}'
 ```
 
-Onde conferir o resultado: o JSON devolve `"status":"routes"`, as rotas ranqueadas e `"sources":{"agent":"demo","signals":"remote"}`. No navegador, abrir `https://hackathon-builders-day.vercel.app/?from=-22.9519,-43.1822&to=-22.9132,-43.1797&fromName=Botafogo&toName=Lapa` dispara essa mesma rota e exibe o mapa.
+Onde conferir o resultado: o JSON devolve `"status":"routes"`, as rotas ranqueadas e `"sources":{"agent":"demo","signals":"remote"}`. No navegador, abrir `https://hackathon-builders-day-delta.vercel.app/?from=-22.9519,-43.1822&to=-22.9132,-43.1797&fromName=Botafogo&toName=Lapa` dispara essa mesma rota e exibe o mapa.
 
 3. **Testar pedido incompleto com memória de conversa (`need_origin`):**
 
 ```sh
-curl -sS -X POST https://hackathon-builders-day.vercel.app/api/chat \
+curl -sS -X POST https://hackathon-builders-day-delta.vercel.app/api/chat \
   -H 'content-type: application/json' \
   -d '{"channel":"web","userId":"jurado-2","text":"quero ir pra Lapa"}'
 ```
@@ -142,21 +142,21 @@ Onde conferir o resultado: o JSON devolve `"status":"need_origin"` e a mensagem 
 4. **Testar o canal WhatsApp sem enviar mensagem real (`dryRun=1`):**
 
 ```sh
-curl -sS -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook?dryRun=1' \
+curl -sS -X POST 'https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/webhook?dryRun=1' \
   -H 'content-type: application/json' \
   -d '{"event":"message","session":"default","payload":{"id":"jurado-wa-1","from":"5521999999999@c.us","fromMe":false,"body":"Quero ir pra Lapa saindo de Botafogo"}}'
 ```
 
-Onde conferir o resultado: o JSON devolve `"handled":true`, `"sent":false`, o texto formatado para WhatsApp em `replies[0]` (com link do mapa e convite de opt-in `avisar`) e `chat.sources`. Enviar `"body":"avisar"` no mesmo dry-run confirma a inscrição de alertas proativos sem gravar no Redis. O diagnóstico de configuração do webhook fica em `GET https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook`.
+Onde conferir o resultado: o JSON devolve `"handled":true`, `"sent":false`, o texto formatado para WhatsApp em `replies[0]` (com link do mapa e convite de opt-in `avisar`) e `chat.sources`. Enviar `"body":"avisar"` no mesmo dry-run confirma a inscrição de alertas proativos sem gravar no Redis. O diagnóstico de configuração do webhook fica em `GET https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/webhook`.
 
 5. **Consultar leitura do fluxo do Gestor Público e CSVs:**
 
 ```sh
-curl -sS https://hackathon-builders-day.vercel.app/api/events
-curl -sS https://hackathon-builders-day.vercel.app/api/alerts
-curl -sS https://hackathon-builders-day.vercel.app/api/closures
-curl -sS https://hackathon-builders-day.vercel.app/api/events/eventos.csv
-curl -sS https://hackathon-builders-day.vercel.app/api/events/decisoes.csv
+curl -sS https://hackathon-builders-day-delta.vercel.app/api/events
+curl -sS https://hackathon-builders-day-delta.vercel.app/api/alerts
+curl -sS https://hackathon-builders-day-delta.vercel.app/api/closures
+curl -sS https://hackathon-builders-day-delta.vercel.app/api/events/eventos.csv
+curl -sS https://hackathon-builders-day-delta.vercel.app/api/events/decisoes.csv
 ```
 
 Onde conferir o resultado: `/api/events` retorna os eventos registrados e a janela de replay (`lines: ["483", "557"]`, `2026-11-21T10:20:00-03:00` a `11:30:00-03:00`); `/api/alerts` e `/api/closures` retornam avisos e interdições ativos; os dois endpoints `.csv` retornam os cabeçalhos no formato oficial da Trilha 1. Rotas de escrita do Gestor (`POST /api/events/detect`, `POST /api/events`, `POST /api/events/{id}/decision`, `POST /api/closures`, `DELETE /api/closures/{id}` e `DELETE /api/channels/whatsapp/alerts`) exigem `Authorization: Bearer $GESTOR_TOKEN` no deploy (documentadas em [`apps/web/README.md`](apps/web/README.md)).

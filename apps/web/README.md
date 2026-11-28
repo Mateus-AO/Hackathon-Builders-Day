@@ -4,7 +4,7 @@ App Next.js (App Router, TypeScript): interface do passageiro e API.
 
 ## No ar
 
-https://hackathon-builders-day.vercel.app (domínio do projeto; enquanto a troca de conta não termina, o mesmo deploy responde em https://hackathon-builders-day-delta.vercel.app).
+https://hackathon-builders-day-delta.vercel.app. O endereço antigo, `hackathon-builders-day.vercel.app`, ficou no projeto da conta antiga e mostra uma versão congelada: não use.
 
 O projeto Vercel `hackathon-builders-day` (Root Directory `apps/web`) fica na conta do Fraga (`fraga5`) desde que a conta antiga bateu o limite de deploys do dia. A integração com o GitHub ainda não está ligada, então merge na `main` não publica sozinho: o dono da conta publica pela CLI a partir da raiz do repo, num checkout do `main` atualizado:
 
@@ -133,7 +133,7 @@ GET  /api/alerts                 200 { "alerts": [...] }
 Os `POST` exigem `Authorization: Bearer $GESTOR_TOKEN`, com a mesma regra das interdições (sem a variável, liberado só fora do deploy). Os `GET` são abertos. Erros vêm como `{ "error": "..." }`; falha ao ler ou gravar dá 503. Eventos ficam no mesmo Upstash das interdições; sem ele, na memória da instância (no `npm run dev`, a primeira chamada a uma rota pode recompilar e zerar essa memória: se der 404 num evento recém-criado, crie de novo).
 
 ```sh
-BASE=http://localhost:3000   # ou https://hackathon-builders-day.vercel.app
+BASE=http://localhost:3000   # ou https://hackathon-builders-day-delta.vercel.app
 AUTH="Authorization: Bearer $GESTOR_TOKEN"
 
 # 1. detectar no replay (corpo opcional; padrão: linha 483 às 11:10)

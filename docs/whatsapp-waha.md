@@ -1,6 +1,6 @@
 # WhatsApp via WAHA: setup só com o celular
 
-Guia para ligar o bot de WhatsApp do app (`https://hackathon-builders-day.vercel.app`) usando só o navegador do celular e o WhatsApp. O WAHA recebe as mensagens, chama `POST /api/channels/whatsapp/webhook` no Vercel, e o app responde via `POST /api/sendText` do WAHA com o header `X-Api-Key`.
+Guia para ligar o bot de WhatsApp do app (`https://hackathon-builders-day-delta.vercel.app`) usando só o navegador do celular e o WhatsApp. O WAHA recebe as mensagens, chama `POST /api/channels/whatsapp/webhook` no Vercel, e o app responde via `POST /api/sendText` do WAHA com o header `X-Api-Key`.
 
 ## Como o app responde
 
@@ -65,7 +65,7 @@ Dica: se algum botão sumir na tela pequena, ative "Versão para computador" no 
 | `WAHA_DASHBOARD_USERNAME` / `WAHA_DASHBOARD_PASSWORD` | usuário/senha do painel (padrão inseguro: `waha`/`waha`) |
 | `WHATSAPP_SWAGGER_USERNAME` / `WHATSAPP_SWAGGER_PASSWORD` | mesmo usuário/senha, protege o Swagger |
 | `WHATSAPP_DEFAULT_ENGINE` | `GOWS` |
-| `WHATSAPP_HOOK_URL` | `https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook` |
+| `WHATSAPP_HOOK_URL` | `https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/webhook` |
 | `WHATSAPP_HOOK_EVENTS` | `message` |
 | `WHATSAPP_HOOK_HMAC_KEY` | `HMAC_KEY` |
 | `WHATSAPP_START_SESSION` | `default` |
@@ -102,19 +102,19 @@ No vercel.com pelo celular: **Project → Settings → Environment Variables**, 
 | `WAHA_WEBHOOK_HMAC_KEY` | mesma `HMAC_KEY` do `WHATSAPP_HOOK_HMAC_KEY` |
 | `WAHA_ALERT_CHAT_IDS` | chats que recebem alertas, separados por vírgula (ex.: `5521999999999@c.us`) |
 | `ALERTS_TOKEN` | segredo exigido para enviar alertas reais e limpar inscritos (o `GESTOR_TOKEN` também vale) |
-| `PUBLIC_APP_URL` | opcional; padrão `https://hackathon-builders-day.vercel.app` |
+| `PUBLIC_APP_URL` | opcional; padrão `https://hackathon-builders-day-delta.vercel.app` |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | já criadas pela integração Upstash; o webhook usa para a conversa, o limite e o dedupe |
 
 Depois vá em **Deployments**, abra o último deploy e toque em **Redeploy**. Variável nova só vale depois do redeploy.
 
 ## 6. Verifique
 
-1. Abra `https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook` no navegador. A resposta mostra se o WAHA está configurado, se o HMAC é exigido e se o dedupe usa `redis` ou `memory`.
+1. Abra `https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/webhook` no navegador. A resposta mostra se o WAHA está configurado, se o HMAC é exigido e se o dedupe usa `redis` ou `memory`.
 2. De outro número, mande para o bot: `de Copacabana para o Maracanã`. A resposta deve chegar em segundos.
 3. Teste sem WhatsApp (dry-run, não envia nada):
 
 ```bash
-curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook?dryRun=1' \
+curl -X POST 'https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/webhook?dryRun=1' \
   -H 'Content-Type: application/json' \
   -d '{"event":"message","session":"default","payload":{"id":"test","from":"5521999999999@c.us","fromMe":false,"body":"de Copacabana para o Maracanã"}}'
 ```
@@ -122,7 +122,7 @@ curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/we
 4. Alerta proativo (tire o `?dryRun=1` para enviar de verdade; aí o token é obrigatório):
 
 ```bash
-curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/alerts?dryRun=1' \
+curl -X POST 'https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/alerts?dryRun=1' \
   -H 'Authorization: Bearer <ALERTS_TOKEN>' -H 'Content-Type: application/json' \
   -d '{"title":"Interdição","message":"Av. Brasil fechada sentido Centro"}'
 ```
@@ -130,7 +130,7 @@ curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/al
 5. Limpar todos os inscritos (ex.: os gravados antes do opt-in; não tem dry run):
 
 ```bash
-curl -X DELETE 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/alerts' \
+curl -X DELETE 'https://hackathon-builders-day-delta.vercel.app/api/channels/whatsapp/alerts' \
   -H 'Authorization: Bearer <ALERTS_TOKEN ou GESTOR_TOKEN>'
 # {"cleared":true}
 ```
