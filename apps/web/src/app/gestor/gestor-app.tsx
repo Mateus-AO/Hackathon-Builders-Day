@@ -51,6 +51,9 @@ const TOKEN_KEY = "koe-gestor-token";
 const OPERATOR_KEY = "koe-gestor-operator";
 const THEME_KEY = "koe-gestor-theme";
 const DEFAULT_OPERATOR = "Operador";
+/** Token público de demonstração para jurados; vazio esconde o botão "Entrar como jurado". */
+const DEMO_TOKEN = process.env.NEXT_PUBLIC_GESTOR_DEMO_TOKEN?.trim() ?? "";
+const DEMO_OPERATOR = "Jurado";
 const POLL_MS = 15_000;
 const SOURCE = "SMTR, Prefeitura do Rio de Janeiro";
 
@@ -144,6 +147,15 @@ export function GestorApp() {
     [token],
   );
 
+  const enterAsJudge = () => {
+    setToken(DEMO_TOKEN);
+    writeStorage(TOKEN_KEY, DEMO_TOKEN);
+    setOperator(DEMO_OPERATOR);
+    writeStorage(OPERATOR_KEY, DEMO_OPERATOR);
+    setAuthError(null);
+  };
+  const isJudge = Boolean(DEMO_TOKEN) && token.trim() === DEMO_TOKEN;
+
   const hasReplay = (events ?? []).some((r) => isReplayEvent(r.event)) || (alerts ?? []).some((a) => a.replayAt);
 
   return (
@@ -175,6 +187,17 @@ export function GestorApp() {
       </header>
 
       <section className="g-auth" aria-label="Operador">
+        {DEMO_TOKEN && (
+          <div className="g-demo">
+            <button type="button" className="g-primary" onClick={enterAsJudge} disabled={isJudge}>
+              {isJudge ? "Entrou como jurado" : "Entrar como jurado"}
+            </button>
+            <p className="g-auth-note">
+              Demonstração: preenche o token público e o operador “Jurado” para detectar, cadastrar, aprovar ou rejeitar alertas.
+              Em produção, cada operador entra com o próprio acesso.
+            </p>
+          </div>
+        )}
         <label className="g-field">
           <span>Token do gestor (GESTOR_TOKEN)</span>
           <input

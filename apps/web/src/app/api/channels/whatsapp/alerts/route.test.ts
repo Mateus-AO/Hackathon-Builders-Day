@@ -29,14 +29,20 @@ describe("DELETE /api/channels/whatsapp/alerts", () => {
     expect(await getSubscriberStore().list()).toContain("553198641824@c.us");
   });
 
-  it.each([
-    ["ALERTS_TOKEN", "alerta"],
-    ["GESTOR_TOKEN", "gestor"],
-  ])("wipes every subscriber with the %s bearer", async (name, token) => {
+  it("refuses the public GESTOR_TOKEN and keeps the subscribers", async () => {
     memoryOnly();
-    vi.stubEnv(name, token);
+    vi.stubEnv("ALERTS_TOKEN", "alerta");
+    vi.stubEnv("GESTOR_TOKEN", "gestor");
     await getSubscriberStore().add("553198641824@c.us");
-    const res = await clear({ authorization: `Bearer ${token}` });
+    expect((await clear({ authorization: "Bearer gestor" })).status).toBe(401);
+    expect(await getSubscriberStore().list()).toContain("553198641824@c.us");
+  });
+
+  it("wipes every subscriber with the ALERTS_TOKEN bearer", async () => {
+    memoryOnly();
+    vi.stubEnv("ALERTS_TOKEN", "alerta");
+    await getSubscriberStore().add("553198641824@c.us");
+    const res = await clear({ authorization: "Bearer alerta" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ cleared: true });
     expect(await getSubscriberStore().list()).toEqual([]);
