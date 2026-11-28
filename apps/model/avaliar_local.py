@@ -89,7 +89,7 @@ def main():
     parser.add_argument('--dia', default='21', choices=DIAS)
     parser.add_argument('--estatisticas', type=Path, help='Só exporta o JSON de trechos (3 sábados).')
     parser.add_argument('--sem-gbm', action='store_true', help='Mede só a heurística no traçado.')
-    args = parser.parse_args()
+    args, extras = parser.parse_known_args()  # opções não reconhecidas vão para modelo_eta.py
 
     if args.estatisticas:
         trechos = estatisticas_de_trechos([historico(d) for d in DIAS])
@@ -113,7 +113,7 @@ def main():
          '--gps', str(D / 'historico' / f'gps-2026-11-{args.dia}.jsonl.xz'),
          '--gtfs', str(D / 'referencias' / 'gtfs_schedule.zip'),
          '--historico', *[str(historico(d)) for d in DIAS if d != args.dia],
-         '--pedidos', str(pedidos), '--saida', str(previsoes), *(['--sem-gbm'] if args.sem_gbm else [])],
+         '--pedidos', str(pedidos), '--saida', str(previsoes), *(['--sem-gbm'] if args.sem_gbm else []), *extras],
         check=True,
     )
     medir(previsoes, pedidos, historico(args.dia))
