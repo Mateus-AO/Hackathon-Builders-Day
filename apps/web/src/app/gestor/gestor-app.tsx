@@ -41,6 +41,7 @@ import {
   SEGMENT_MODES,
   triageSource,
   VERDICT_LABEL,
+  MANUAL_DETECTOR,
   type ClosureDraft,
   type DecisionDraft,
   type ManualEventDraft,
@@ -215,7 +216,7 @@ export function GestorApp() {
         <div className="g-col">
           <ClosuresPanel closures={closures} operator={operator} perform={perform} onDone={refresh} />
           <AlertsPanel alerts={alerts} />
-          <CsvPanel />
+          <ExportPanel events={events} />
         </div>
       </main>
 
@@ -764,17 +765,98 @@ function AlertsPanel({ alerts }: { alerts: PublishedAlert[] | null }) {
   );
 }
 
-function CsvPanel() {
+type CsvFile = "eventos" | "decisoes";
+const CSV_FILES: Record<CsvFile, { name: string; what: string }> = {
+  eventos: { name: "eventos.csv", what: "Cada evento detectado no replay ou cadastrado pelo operador, com evidência e confiança." },
+  decisoes: { name: "decisoes.csv", what: "Cada evento decidido: a recomendação da IA (ou da regra) e o que o operador fez." },
+};
+
+/** Lê um CSV com campos entre aspas (vírgulas e quebras de linha dentro do texto). */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((v) => v !== ""));
+}
+
+/** Entregáveis da Trilha 1 para a banca: o que cada arquivo tem, quantas linhas, prévia e download. */
+function ExportPanel({ events }: { events: EventRecord[] | null }) {
+  const [file, setFile] = useState<CsvFile>("decisoes");
+  const [preview, setPreview] = useState<{ file: CsvFile; rows: string[][] } | null>(null);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const decided = (events ?? []).filter((r) => r.decision);
+  const replayCount = (events ?? []).filter((r) => r.event.detector !== MANUAL_DETECTOR).length;
+  const verdicts = (["aceitou", "ajustou", "rejeitou"] as const).map((v) => [v, decided.filter((r) => r.decision?.verdict === v).length] as const);
+  const count = file === "eventos" ? events?.length ?? 0 : decided.length;
+  const signature = (events ?? []).map((r) => r.event.id + (r.decision ? "d" : "")).join();
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/events/${CSV_FILES[file].name}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => { if (alive) { setPreview({ file, rows: parseCsv(text) }); setCheckedAt(new Date()); } })
+      .catch(() => { if (alive) setPreview({ file, rows: [] }); });
+    return () => { alive = false; };
+  }, [file, signature]);
+
+  const rows = preview?.file === file ? preview.rows : null;
+  const header = rows?.[0] ?? [];
+  const body = rows?.slice(1).slice(-3).reverse() ?? [];
+  const cols = file === "eventos" ? ["id_evento", "tipo", "servico", "confianca", "modelo_detector"] : ["id_evento", "recomendacao", "decisao_humana", "operador", "texto_final"];
+  const idx = cols.map((c) => header.indexOf(c));
+
   return (
-    <Panel kicker="Trilha 1" title="CSVs para entrega">
-      <div className="g-csvs">
-        <a className="g-download" href="/api/events/eventos.csv" download>
-          <strong>eventos.csv</strong><span>Todos os eventos detectados e cadastrados</span>
-        </a>
-        <a className="g-download" href="/api/events/decisoes.csv" download>
-          <strong>decisoes.csv</strong><span>Triagem e decisão humana de cada evento decidido</span>
-        </a>
+    <Panel kicker="Trilha 1 · Entrega para a banca" title="Exportar dados da avaliação">
+      <p className="g-muted" style={{ margin: 0 }}>
+        Os dois arquivos que a Trilha 1 pede, no formato dos modelos oficiais. Saem na hora, direto dos eventos salvos.
+      </p>
+      <div className="g-export-stats">
+        <div><strong>{events?.length ?? "…"}</strong><span>eventos<br />{replayCount} do replay · {(events?.length ?? 0) - replayCount} manuais</span></div>
+        <div><strong>{decided.length}</strong><span>decisões humanas<br />{verdicts.map(([v, n]) => `${n} ${VERDICT_LABEL[v].toLowerCase()}`).join(" · ")}</span></div>
       </div>
+      <div className="g-tabs" role="tablist" aria-label="Arquivo">
+        {(Object.keys(CSV_FILES) as CsvFile[]).map((f) => (
+          <button key={f} type="button" role="tab" aria-selected={file === f} onClick={() => setFile(f)}>{CSV_FILES[f].name}</button>
+        ))}
+      </div>
+      <p className="g-muted small">{CSV_FILES[file].what}</p>
+      {rows === null ? (
+        <p className="g-muted">Carregando prévia…</p>
+      ) : count === 0 || body.length === 0 ? (
+        <p className="g-empty">{file === "decisoes" ? "Ainda sem decisões. Decida um evento na fila e ele aparece aqui." : "Ainda sem eventos. Rode a detecção no replay ou cadastre um evento."}</p>
+      ) : (
+        <div className="g-export-preview">
+          <table>
+            <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+            <tbody>
+              {body.map((r, i) => (
+                <tr key={i}>{idx.map((j, k) => <td key={k}>{j >= 0 ? r[j] || "—" : "—"}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="g-muted small">Últimas {body.length} de {count} linhas, só algumas colunas. O arquivo tem as {header.length} colunas do modelo.</p>
+        </div>
+      )}
+      <div className="g-export-actions">
+        <a className="g-primary g-export-dl" href={`/api/events/${CSV_FILES[file].name}`} download>Baixar {CSV_FILES[file].name}</a>
+        <a className="g-secondary g-export-dl" href={`/api/events/${file === "eventos" ? "decisoes" : "eventos"}.csv`} download>Baixar {file === "eventos" ? "decisoes" : "eventos"}.csv</a>
+      </div>
+      {checkedAt && <p className="g-muted small">Prévia conferida às {checkedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (hora real). O download sempre traz o estado atual.</p>}
     </Panel>
   );
 }

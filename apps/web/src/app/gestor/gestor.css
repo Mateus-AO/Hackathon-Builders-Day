@@ -147,6 +147,17 @@
 .g-closure-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .g-closure-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .g-alert { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--koe-border); border-left: 4px solid #13803d; }
+.g-export-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.g-export-stats > div { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--koe-surface-2); }
+.g-export-stats strong { font-family: var(--koe-display); font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
+.g-export-stats span { font-size: 12px; color: var(--koe-text-3); line-height: 1.35; }
+.g-export-preview { overflow-x: auto; border-radius: 12px; border: 1px solid var(--koe-border); }
+.g-export-preview table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.g-export-preview th { text-align: left; padding: 6px 8px; background: var(--koe-surface-2); color: var(--koe-text-3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; white-space: nowrap; }
+.g-export-preview td { padding: 6px 8px; border-top: 1px solid var(--koe-border); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-export-preview .small { padding: 6px 8px; border-top: 1px solid var(--koe-border); }
+.g-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.g-export-dl { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; flex: 1 1 180px; }
 .g-csvs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .g-download { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--koe-border); color: var(--koe-text); text-decoration: none; }
 .g-download strong { font-family: var(--koe-display); color: var(--koe-primary-ink, var(--koe-primary)); }
