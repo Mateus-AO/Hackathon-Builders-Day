@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createNominatimGeocoder, parseNominatimResults } from "./geocode";
+import { createNominatimGeocoder, isVaguePlaceQuery, parseNominatimResults } from "./geocode";
 import { isInRio, lookupPlace, RIO_BOUNDS } from "./places";
 
 describe("lookupPlace station and terminal matching", () => {
@@ -68,6 +68,33 @@ describe("parseNominatimResults", () => {
     });
   });
 
+  it("rejects results inside RIO_BOUNDS whose municipality is not Rio de Janeiro (e.g. Niterói)", () => {
+    const charitasNiteroi = [
+      {
+        lat: "-22.9275",
+        lon: "-43.0955",
+        name: "Casa",
+        address: { suburb: "Charitas", city: "Niterói", municipality: "Niterói" },
+      },
+    ];
+    expect(isInRio({ lat: -22.9275, lng: -43.0955 })).toBe(true);
+    expect(parseNominatimResults(charitasNiteroi, "casa")).toBeUndefined();
+
+    const niteroiThenRio = [
+      ...charitasNiteroi,
+      {
+        lat: "-22.901344",
+        lon: "-43.207365",
+        name: "Porto Carioca",
+        address: { suburb: "Santo Cristo", city: "Rio de Janeiro", municipality: "Rio de Janeiro" },
+      },
+    ];
+    expect(parseNominatimResults(niteroiThenRio, "porto carioca")).toEqual({
+      name: "Porto Carioca",
+      location: { lat: -22.901344, lng: -43.207365 },
+    });
+  });
+
   it("falls back to first display_name segment when name is empty, then fallbackName", () => {
     const withDisplay = [
       {
@@ -125,6 +152,7 @@ describe("createNominatimGeocoder", () => {
     const { url, headers } = calls[0]!;
     expect(url.searchParams.get("q")).toBe("Porto Carioca, Rio de Janeiro");
     expect(url.searchParams.get("format")).toBe("jsonv2");
+    expect(url.searchParams.get("addressdetails")).toBe("1");
     expect(url.searchParams.get("viewbox")).toBe(
       `${RIO_BOUNDS.west},${RIO_BOUNDS.north},${RIO_BOUNDS.east},${RIO_BOUNDS.south}`,
     );
@@ -257,5 +285,65 @@ describe("createNominatimGeocoder", () => {
 
     expect(await geocode("Porto Carioca")).toBeUndefined();
     expect(logs).toHaveLength(1);
+  });
+
+  it("blocks vague and possessive place names without calling fetch", async () => {
+    let fetches = 0;
+    const geocode = createNominatimGeocoder({
+      fetch: async () => {
+        fetches++;
+        return new Response("[]", { status: 200 });
+      },
+      minIntervalMs: 0,
+    });
+
+    const vague = [
+      "casa",
+      "minha casa",
+      "casa da minha mãe",
+      "trabalho",
+      "meu trabalho",
+      "serviço",
+      "escola",
+      "faculdade",
+      "aqui",
+      "ponto",
+      "ponto de ônibus",
+      "mercado",
+      "shopping",
+      "praia",
+    ];
+    for (const term of vague) {
+      expect(isVaguePlaceQuery(term)).toBe(true);
+      expect(await geocode(term)).toBeUndefined();
+    }
+    expect(fetches).toBe(0);
+
+    expect(isVaguePlaceQuery("Porto Carioca")).toBe(false);
+    expect(isVaguePlaceQuery("Shopping Tijuca")).toBe(false);
+    expect(isVaguePlaceQuery("Praia Vermelha")).toBe(false);
+  });
+
+  it("bounds total queue wait with maxWaitMs under concurrent requests", async () => {
+    let fetches = 0;
+    const geocode = createNominatimGeocoder({
+      fetch: async () => {
+        fetches++;
+        return new Response(
+          JSON.stringify([{ lat: "-22.901344", lon: "-43.207365", name: "Porto Carioca" }]),
+          { status: 200 },
+        );
+      },
+      minIntervalMs: 120,
+      maxWaitMs: 60,
+      timeoutMs: 60,
+    });
+
+    const first = geocode("Porto Carioca");
+    const second = geocode("Rua Equador");
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1?.name).toBe("Porto Carioca");
+    expect(r2).toBeUndefined();
+    expect(fetches).toBe(1);
   });
 });

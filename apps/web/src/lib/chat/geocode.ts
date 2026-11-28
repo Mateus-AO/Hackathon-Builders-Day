@@ -7,6 +7,7 @@ export type PlaceGeocoder = (query: string, signal?: AbortSignal) => Promise<Pla
 export type NominatimOptions = {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  maxWaitMs?: number;
   baseUrl?: string;
   userAgent?: string;
   cacheTtlMs?: number;
@@ -19,11 +20,79 @@ export type NominatimOptions = {
 
 const DEFAULT_BASE_URL = "https://nominatim.openstreetmap.org/search";
 const DEFAULT_TIMEOUT_MS = 2500;
+const DEFAULT_MAX_WAIT_MS = 3000;
 const DEFAULT_USER_AGENT = "KoeRio/1.0 (+https://hackathon-builders-day.vercel.app)";
 const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MISS_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_MAX_CACHE_ENTRIES = 500;
 const DEFAULT_MIN_INTERVAL_MS = 1100;
+
+const VAGUE_PLACE_TERMS = new Set([
+  "casa",
+  "lar",
+  "trabalho",
+  "servico",
+  "escritorio",
+  "escola",
+  "faculdade",
+  "universidade",
+  "colegio",
+  "hospital",
+  "clinica",
+  "posto",
+  "delegacia",
+  "banco",
+  "igreja",
+  "farmacia",
+  "padaria",
+  "mercado",
+  "supermercado",
+  "shopping",
+  "praia",
+  "praca",
+  "parque",
+  "bairro",
+  "rua",
+  "avenida",
+  "endereco",
+  "terminal",
+  "estacao",
+  "metro",
+  "vlt",
+  "onibus",
+  "ponto",
+  "ponto de onibus",
+  "parada",
+  "parada de onibus",
+  "aqui",
+  "la",
+  "ali",
+  "perto",
+  "proximo",
+  "localizacao",
+  "onde estou",
+]);
+
+function simplifyText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Termos genéricos ou possessivos ("casa", "meu trabalho", "ponto de ônibus") nunca devem ser geocodificados. */
+export function isVaguePlaceQuery(query: string): boolean {
+  const plain = simplifyText(query);
+  if (!plain) return true;
+  const withoutArticle = plain.replace(/^(?:o|a|os|as|um|uma)\s+/, "");
+  const withoutPossessive = withoutArticle.replace(/^(?:meu|minha|meus|minhas|nosso|nossa|seu|sua)\s+/, "");
+  if (VAGUE_PLACE_TERMS.has(withoutArticle) || VAGUE_PLACE_TERMS.has(withoutPossessive)) return true;
+  if (/^casa\s+d[eoa]s?\b/.test(withoutPossessive)) return true;
+  return false;
+}
 
 const coordinateSchema = z.union([z.string(), z.number()]).transform((value, ctx) => {
   if (typeof value === "string" && value.trim() === "") {
@@ -38,20 +107,38 @@ const coordinateSchema = z.union([z.string(), z.number()]).transform((value, ctx
   return parsed;
 });
 
+const nominatimAddressSchema = z.object({
+  city: z.string().nullish(),
+  municipality: z.string().nullish(),
+  town: z.string().nullish(),
+  village: z.string().nullish(),
+});
+
 const nominatimItemSchema = z.object({
   lat: coordinateSchema,
   lon: coordinateSchema,
   name: z.string().nullish(),
   display_name: z.string().nullish(),
+  address: nominatimAddressSchema.nullish(),
 });
 
 const nominatimResponseSchema = z.array(nominatimItemSchema);
 type NominatimItem = z.infer<typeof nominatimItemSchema>;
 
+function isRioMunicipality(address: NominatimItem["address"]): boolean {
+  if (!address) return true;
+  const localities = [address.city, address.municipality, address.town, address.village]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map(simplifyText);
+  if (localities.length === 0) return true;
+  return localities.includes("rio de janeiro");
+}
+
 function pickRioPlace(items: readonly NominatimItem[], fallbackName: string): Place | undefined {
   for (const item of items) {
     const location = { lat: item.lat, lng: item.lon };
     if (!isInRio(location)) continue;
+    if (!isRioMunicipality(item.address)) continue;
     const fromName = item.name?.trim();
     const fromDisplay = item.display_name?.split(",")[0]?.trim();
     const name = fromName || fromDisplay || fallbackName;
@@ -72,6 +159,7 @@ function buildSearchUrl(baseUrl: string, trimmedQuery: string): string {
   const url = new URL(baseUrl);
   url.searchParams.set("q", q);
   url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("addressdetails", "1");
   url.searchParams.set("viewbox", `${RIO_BOUNDS.west},${RIO_BOUNDS.north},${RIO_BOUNDS.east},${RIO_BOUNDS.south}`);
   url.searchParams.set("bounded", "1");
   url.searchParams.set("limit", "3");
@@ -105,6 +193,7 @@ type CacheEntry = { place: Place | undefined; expiresAt: number };
 export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGeocoder {
   const fetchFn = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxWaitMs = options.maxWaitMs ?? Math.max(timeoutMs, DEFAULT_MAX_WAIT_MS);
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
   const userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
@@ -158,6 +247,7 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
 
   return async (query: string, signal?: AbortSignal): Promise<Place | undefined> => {
     const trimmed = query.trim();
+    if (isVaguePlaceQuery(trimmed)) return undefined;
     const key = normalizePlaceName(trimmed);
     if (key.length < 3) return undefined;
     if (signal?.aborted) return undefined;
@@ -170,15 +260,18 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
       if (existing) return existing;
     }
 
+    const totalSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(maxWaitMs)])
+      : AbortSignal.timeout(maxWaitMs);
+
     const request = enqueue(async () => {
-      const timeoutSignal = AbortSignal.timeout(timeoutMs);
-      const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+      const fetchSignal = AbortSignal.any([totalSignal, AbortSignal.timeout(timeoutMs)]);
       const response = await fetchFn(buildSearchUrl(baseUrl, trimmed), {
         headers: {
           "user-agent": userAgent,
           accept: "application/json",
         },
-        signal: combinedSignal,
+        signal: fetchSignal,
         cache: "no-store",
       });
       if (!response.ok) {
@@ -194,7 +287,7 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
       const place = pickRioPlace(parsed.data, trimmed);
       writeCache(key, place, place ? cacheTtlMs : missTtlMs);
       return place;
-    }, signal)
+    }, totalSignal)
       .catch((error: unknown) => {
         const kind = error instanceof Error ? error.name : "erro";
         log?.(`geocoding nominatim falhou (${kind})`);
