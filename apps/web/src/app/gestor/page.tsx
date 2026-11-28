@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { readSessionValue, SESSION_COOKIE } from "@/lib/gestor/session";
 import { getReplay, REPLAY_LINES } from "@/lib/events/replay";
 import { GestorApp, type PlaceOption } from "./gestor-app";
 import { RIO_PRESETS } from "./format";
@@ -27,6 +30,11 @@ function places(): PlaceOption[] {
   return out;
 }
 
-export default function GestorPage() {
-  return <GestorApp places={places()} />;
+export const dynamic = "force-dynamic";
+
+/** Protegida no servidor: sem cookie de sessão válido, vai para /gestor/entrar. */
+export default async function GestorPage() {
+  const operator = readSessionValue((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!operator) redirect("/gestor/entrar");
+  return <GestorApp places={places()} operator={operator} />;
 }

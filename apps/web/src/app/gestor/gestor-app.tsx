@@ -89,7 +89,7 @@ function initialDark(): boolean {
 export type PlaceOption = { name: string; detail: string; location: LatLng };
 const PlacesContext = createContext<PlaceOption[]>([]);
 
-type Session = { user: string; token: string };
+/** Chave antiga (sessão no navegador); só é limpa ao sair. A sessão agora é um cookie httpOnly. */
 const SESSION_KEY = "koe-gestor-session";
 
 type PageId = "fila" | "detectar" | "interdicoes" | "avisos" | "exportar" | "conta";
@@ -106,15 +106,6 @@ const NavIcon = ({ d }: { d: string }) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );
 
-function readSession(): Session | null {
-  try {
-    const s = JSON.parse(readStorage(SESSION_KEY) ?? "null") as Session | null;
-    return s && typeof s.user === "string" && typeof s.token === "string" ? s : null;
-  } catch {
-    return null;
-  }
-}
-
 function usePage(): PageId {
   const [page, setPage] = useState<PageId>("fila");
   useEffect(() => {
@@ -129,47 +120,53 @@ function usePage(): PageId {
   return page;
 }
 
-export function GestorApp({ places }: { places: PlaceOption[] }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [ready, setReady] = useState(false);
+function useTheme(): [boolean, () => void] {
   const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    setSession(readSession());
-    setDark(initialDark());
-    setReady(true);
-  }, []);
-
+  useEffect(() => setDark(initialDark()), []);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }, [dark]);
+  return [
+    dark,
+    () => {
+      setDark(!dark);
+      writeStorage(THEME_KEY, dark ? "light" : "dark");
+    },
+  ];
+}
 
-  function login(s: Session) {
-    writeStorage(SESSION_KEY, JSON.stringify(s));
-    writeStorage(OPERATOR_KEY, s.user);
-    setSession(s);
-  }
-  function logout() {
+/** Painel; só é renderizado pelo servidor com cookie de sessão válido (ver page.tsx). */
+export function GestorApp({ places, operator }: { places: PlaceOption[]; operator: string }) {
+  const [dark, toggleTheme] = useTheme();
+
+  async function logout() {
+    await fetch("/api/gestor/login", { method: "DELETE" }).catch(() => undefined);
     writeStorage(SESSION_KEY, "");
     writeStorage(TOKEN_KEY, "");
-    setSession(null);
-    window.location.hash = "";
-  }
-  function toggleTheme() {
-    setDark(!dark);
-    writeStorage(THEME_KEY, dark ? "light" : "dark");
+    window.location.assign("/gestor/entrar");
   }
 
-  if (!ready) return <div className="g-shell" />;
-  if (!session) return <Login onLogin={login} />;
   return (
     <PlacesContext.Provider value={places}>
-      <Console session={session} dark={dark} onTheme={toggleTheme} onLogout={logout} />
+      <Console operator={operator} dark={dark} onTheme={toggleTheme} onLogout={() => void logout()} />
     </PlacesContext.Provider>
   );
 }
 
-function Login({ onLogin }: { onLogin: (s: Session) => void }) {
+/** Tela de entrada em /gestor/entrar. O servidor confere tudo e grava o cookie de sessão. */
+export function GestorLogin() {
+  useTheme();
+  return (
+    <Login
+      onLogin={(user) => {
+        writeStorage(OPERATOR_KEY, user);
+        window.location.assign("/gestor");
+      }}
+    />
+  );
+}
+
+function Login({ onLogin }: { onLogin: (user: string) => void }) {
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
@@ -188,7 +185,7 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
       });
       const data = (await res.json().catch(() => ({}))) as { operator?: string; error?: string };
       if (!res.ok || !data.operator) throw new Error(data.error ?? `HTTP ${res.status}`);
-      onLogin({ user: data.operator, token: token.trim() });
+      onLogin(data.operator);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -213,15 +210,14 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
         </label>
         <FormError error={error} />
         <button type="submit" className="g-primary" disabled={busy}>{busy ? "Conferindo…" : "Entrar"}</button>
-        <p className="g-muted small">O token é conferido no servidor e fica só neste navegador. <Link href="/">Voltar ao app do passageiro</Link></p>
+        <p className="g-muted small">Tudo é conferido no servidor. A sessão dura 12 horas e o token não fica salvo no navegador. <Link href="/">Voltar ao app do passageiro</Link></p>
       </form>
     </div>
   );
 }
 
-function Console({ session, dark, onTheme, onLogout }: { session: Session; dark: boolean; onTheme: () => void; onLogout: () => void }) {
+function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark: boolean; onTheme: () => void; onLogout: () => void }) {
   const page = usePage();
-  const operator = session.user;
   const [authError, setAuthError] = useState<string | null>(null);
   const [events, setEvents] = useState<EventRecord[] | null>(null);
   const [replay, setReplay] = useState<ReplayWindow | null>(null);
@@ -250,18 +246,19 @@ function Console({ session, dark, onTheme, onLogout }: { session: Session; dark:
   const perform: Perform = useCallback(
     async (fn) => {
       try {
-        const value = await fn(session.token);
+        // A sessão vai no cookie httpOnly; não há token no navegador.
+        const value = await fn("");
         setAuthError(null);
         return { ok: true, value };
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           setAuthError(error.message);
-          return { ok: false, error: "Token recusado (401). Saia e entre de novo com o token certo." };
+          return { ok: false, error: "Sessão recusada (401). Saia e entre de novo." };
         }
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
     },
-    [session.token],
+    [],
   );
 
   const pending = (events ?? []).filter((r) => !r.decision).length;

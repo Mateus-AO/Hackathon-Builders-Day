@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { createSessionValue, SESSION_COOKIE, sessionCookieOptions } from "@/lib/gestor/session";
 import { requireGestor } from "../../closures/gestor-auth";
 import { invalid, readJson } from "../../events/http";
 
@@ -32,8 +33,8 @@ function users(): Map<string, string> {
 
 /**
  * Entrada no painel do Gestor Público. Confere o token com a mesma regra das escritas
- * (`GESTOR_TOKEN`) e, se `GESTOR_USERS` existir, usuário e senha. Não cria sessão no
- * servidor: o painel guarda usuário e token no navegador e manda o token em cada escrita.
+ * (`GESTOR_TOKEN`) e, se `GESTOR_USERS` existir, usuário e senha. Deu certo: grava um
+ * cookie httpOnly assinado com o usuário. A página /gestor e as escritas conferem esse cookie.
  */
 export async function POST(request: Request) {
   const parsed = schema.safeParse(await readJson(request));
@@ -51,5 +52,16 @@ export async function POST(request: Request) {
   const denied = requireGestor(new Request(request.url, { headers: token ? { authorization: `Bearer ${token}` } : {} }));
   if (denied) return NextResponse.json({ error: "Token do gestor inválido" }, { status: 401 });
 
-  return NextResponse.json({ operator: user, passwordChecked: known.size > 0 });
+  const session = createSessionValue(user);
+  if (!session) return NextResponse.json({ error: "Sessão indisponível: configure GESTOR_TOKEN no servidor" }, { status: 503 });
+  const res = NextResponse.json({ operator: user, passwordChecked: known.size > 0 });
+  res.cookies.set(SESSION_COOKIE, session, sessionCookieOptions);
+  return res;
+}
+
+/** Sair: apaga o cookie de sessão. */
+export function DELETE() {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set(SESSION_COOKIE, "", { ...sessionCookieOptions, maxAge: 0 });
+  return res;
 }
