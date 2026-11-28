@@ -28,6 +28,8 @@ Projeto do time no Builders Day 1565 × Taicor (28/11/2026). Tema: como os dados
 
 ## Rodar a demo
 
+**No ar:** https://hackathon-builders-day.vercel.app (para rodar localmente, veja [apps/web/README.md](apps/web/README.md)).
+
 _A definir._ Esta seção vai listar os comandos para rodar a versão final com a entrada de exemplo.
 
 ## Dados

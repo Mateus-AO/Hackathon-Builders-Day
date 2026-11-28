@@ -2,6 +2,12 @@
 
 App Next.js (App Router, TypeScript): interface do passageiro e API.
 
+## No ar
+
+https://hackathon-builders-day.vercel.app (hoje só uma página provisória).
+
+Cada merge na `main` publica sozinho pela integração Vercel + GitHub (projeto `hackathon-builders-day`, Root Directory `apps/web`). PRs ganham um preview, que exige login na Vercel. `TRANSIT_SIGNAL_URL` se configura nas variáveis de ambiente do projeto e vale a partir do deploy seguinte.
+
 ## Rodar
 
 ```sh
