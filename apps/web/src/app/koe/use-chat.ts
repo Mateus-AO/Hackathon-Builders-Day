@@ -2,15 +2,11 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { ChatResponse, LatLng, Place } from "@/domain/types";
+import { isInRio } from "./rio";
 import { useProgress } from "./use-progress";
 
 export type Gps = { state: "off" } | { state: "asking" } | { state: "on"; location: LatLng; inRio: boolean } | { state: "denied" };
 export type Turn = { from: "user" | "koe"; text: string };
-
-/** Mesma caixa do servidor (`src/lib/chat/places.ts`): fora dela o GPS é ignorado como origem. */
-export function isInRio({ lat, lng }: LatLng): boolean {
-  return lat >= -23.09 && lat <= -22.74 && lng >= -43.8 && lng <= -43.09;
-}
 
 const TIMEOUT_MS = 25_000;
 
@@ -73,6 +69,8 @@ export function useChat() {
   // Guardas em ref: os botões podem chamar `send` com um estado antigo na closure.
   const busyRef = useRef(false);
   const gpsRef = useRef<Gps>(gps);
+  // Sobe a cada `reset`: resposta de um pedido anterior chega depois e é descartada.
+  const generation = useRef(0);
 
   const say = useCallback((text: string) => setTurns((t) => [...t, { from: "koe", text }]), []);
 
@@ -86,8 +84,11 @@ export function useChat() {
       const g = gpsRef.current;
       const loc = location ?? (g.state === "on" && g.inRio ? g.location : undefined);
       start();
+      const mine = generation.current;
       const res = await ask(clean, loc);
+      if (mine !== generation.current) return;
       await finish();
+      if (mine !== generation.current) return;
       busyRef.current = false;
       setBusy(false);
       if (typeof res === "string") return say(res);
@@ -138,8 +139,11 @@ export function useChat() {
       setTurns([{ from: "user", text: `De ${from} para ${to}` }]);
       setAnswer(null);
       start();
+      const mine = generation.current;
       const res = await askRoutes(origin, destination);
+      if (mine !== generation.current) return;
       await finish();
+      if (mine !== generation.current) return;
       busyRef.current = false;
       setBusy(false);
       if (typeof res === "string") return say(res);
@@ -149,7 +153,11 @@ export function useChat() {
     [say, start, finish],
   );
 
+  /** Começa outra conversa; o pedido em voo, se houver, é abandonado. */
   const reset = useCallback(() => {
+    generation.current += 1;
+    busyRef.current = false;
+    setBusy(false);
     setTurns([]);
     setAnswer(null);
   }, []);

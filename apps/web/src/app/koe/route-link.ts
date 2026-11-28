@@ -1,5 +1,5 @@
 import type { LatLng, Place } from "@/domain/types";
-import { isInRio } from "./use-chat";
+import { isInRio } from "./rio";
 
 export type DeepLinkRoute = {
   origin: Place;

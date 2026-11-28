@@ -13,7 +13,6 @@ import { searchHref, useKoe, View } from "./koe-app";
 import { MinhasRotas } from "./minhas-rotas";
 import { Riscos } from "./riscos";
 import { RouteDetail } from "./route-detail";
-import { parseRouteLink } from "./route-link";
 import { searchFromParams } from "./search-query";
 import { Viagem } from "./viagem";
 
@@ -23,13 +22,7 @@ function tripHref(trip: SavedTrip, alternative: boolean) {
 
 export function InicioPage() {
   const router = useRouter();
-  const params = useSearchParams();
   const { chat, trips } = useKoe();
-  // O bot do WhatsApp manda `/?from=<lat>,<lng>&to=...`: abre a busca com esse trajeto.
-  const deepLink = parseRouteLink(new URLSearchParams(params.toString())) !== null;
-  useEffect(() => {
-    if (deepLink) router.replace(`/rotas?${params.toString()}`);
-  }, [deepLink, params, router]);
   return (
     <View name="inicio">
       <Inicio
@@ -95,6 +88,14 @@ export function RotasPage() {
   }
 
   const route = rotaId && answer?.status === "routes" ? answer.routes.find((r) => r.id === rotaId) : undefined;
+  // A busca desta URL já respondeu e a rota pedida não está nela (ex.: recarregar depois de uma
+  // conversa de várias mensagens, em que `q` guarda só a última): volta para a lista.
+  const settled = !chat.busy && answer !== null && key === sentQuery.current;
+  const lostRoute = Boolean(rotaId) && settled && !route;
+  useEffect(() => {
+    if (lostRoute) router.replace(href({ rota: null, viagem: null }));
+    // `href` lê a URL deste render; só importa quando `lostRoute` vira true.
+  }, [lostRoute]);
 
   if (route && answer && viagem) {
     return (
