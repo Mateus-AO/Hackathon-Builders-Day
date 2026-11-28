@@ -1,8 +1,8 @@
-# koé
+# koé (Liga IMPACT)
 
-Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ônibus, metrô e VLT) integrados ao monitoramento de frota da Prefeitura do Rio.
+O koé, da Liga IMPACT, é uma aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ônibus, metrô e VLT) integrados ao monitoramento de frota da Prefeitura do Rio.
 
-**Deploy no ar:** [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app) (passageiro sem login) e [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (painel do Gestor Público com leitura aberta e escrita protegida por token).
+**Deploy no ar:** [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app) (passageiro sem login) e [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (painel do Gestor Público com login de operador).
 
 ## Identificação
 
@@ -52,7 +52,7 @@ O projeto usa um monorepo com duas partes em `apps/` e uma ponte local opcional 
 
 Nenhum candidato detectado ou triado pela IA vira aviso ao passageiro ou interdição automaticamente:
 
-- O painel web em [`/gestor`](https://hackathon-builders-day-delta.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) permite ler eventos, interdições, avisos e CSVs sem login. Para rodar detecção no replay, cadastrar evento manual, registrar decisão ou criar e encerrar interdições, o operador informa o `GESTOR_TOKEN` no topo da tela (salvo apenas no `localStorage` do navegador e enviado no header `Authorization: Bearer`).
+- O painel web em [`/gestor`](https://hackathon-builders-day-delta.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) exige login de servidor: sem sessão válida, `/gestor` redireciona para `/gestor/entrar`, onde o operador informa **Usuário**, **Senha** e **Token do gestor** (`GESTOR_TOKEN`). `POST /api/gestor/login` confere o token (e usuário e senha, se `GESTOR_USERS` estiver configurado; sem ela qualquer senha serve e só o token protege) e grava um cookie httpOnly assinado (`koe_gestor`, `Secure`, `SameSite=Lax`, chave `GESTOR_SESSION_SECRET` ou, na falta dela, `GESTOR_TOKEN`) que vale 8 horas. Sem nenhuma das duas, não há sessão: no deploy o login responde 401 (token não configurado); só fora do deploy (npm run dev) responde 503. O usuário vira o nome do operador em cada decisão. Com esse cookie o painel roda detecção no replay, cadastra evento manual, registra decisão e cria ou encerra interdições; **Sair** apaga o cookie (`DELETE /api/gestor/login`). As rotas `GET` da API (eventos, avisos, interdições e CSVs) seguem abertas sem login.
 - Cada evento pendente recebe uma decisão única em `POST /api/events/{id}/decision` com `verdict` (`aceitou`, `ajustou` ou `rejeitou`), nome do operador, texto final e interdição opcional (`closure`).
 - A decisão fica gravada e sai nos CSVs em `GET /api/events/eventos.csv` e `GET /api/events/decisoes.csv` (com botões de download direto no painel `/gestor`).
 - Quando a decisão gera texto final, o aviso aparece em `GET /api/alerts` (exibido na aba **Riscos** do passageiro e em `/gestor`), dispara alerta proativo no WhatsApp via WAHA em segundo plano (`after()`) somente para `WAHA_ALERT_CHAT_IDS` e passageiros que enviaram `avisar` (com prefixo `[Replay AAAA-MM-DD]` para eventos do replay e rótulo `Buraco na operação` para `buraco`) e, se trouxer `closure`, bloqueia os trechos afetados no roteamento em até 1 segundo via Upstash Redis. O operador também pode criar ou encerrar interdições diretas em `/gestor` (`POST /api/closures` e `DELETE /api/closures/{id}`).
@@ -84,7 +84,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 ## Deploy e como testar
 
 - **Modo Passageiro:** [https://hackathon-builders-day-delta.vercel.app](https://hackathon-builders-day-delta.vercel.app) (sem login)
-- **Modo Gestor Público:** [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (leitura aberta; o acesso de demonstração `GESTOR_TOKEN` para ações de escrita é enviado aos jurados por canal privado)
+- **Modo Gestor Público:** [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) (exige login; o acesso de demonstração `GESTOR_TOKEN` é enviado aos jurados por canal privado)
 
 ### Passo a passo no navegador (fluxo do passageiro)
 
@@ -101,8 +101,8 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 ### Passo a passo no navegador (painel do Gestor Público em `/gestor`)
 
 1. Abra [https://hackathon-builders-day-delta.vercel.app/gestor](https://hackathon-builders-day-delta.vercel.app/gestor) ou clique em **Modo Gestor Público →** no rodapé da tela inicial.
-2. Sem token, você já pode inspecionar a fila de eventos, as interdições ativas, os avisos publicados e baixar `eventos.csv` e `decisoes.csv`.
-3. Para testar a detecção, a triagem e a decisão humana, cole o acesso de demonstração (`GESTOR_TOKEN`, enviado aos jurados por canal privado) no campo **Token do gestor (GESTOR_TOKEN)** e informe seu nome no campo **Operador**.
+2. Sem sessão, o servidor redireciona para `/gestor/entrar` (**Entrar no painel da Prefeitura**). O painel não abre sem login; a leitura sem login continua só pela API (`GET /api/events`, `/api/alerts`, `/api/closures` e os `.csv`).
+3. Preencha **Usuário** (vira o nome do operador em cada decisão), **Senha** e **Token do gestor** com o acesso de demonstração (`GESTOR_TOKEN`, enviado aos jurados por canal privado) e clique em **Entrar**. A sessão é um cookie httpOnly assinado que vale 8 horas; para encerrar antes, clique em **Sair** no topo do painel.
 4. Em **Rodar detecção no GPS gravado**, escolha a linha (`483` ou `557`) e um **Instante simulado (BRT)** na janela de sábado 21/11/2026 (10h20 a 11h30) e clique em **Rodar detecção**. O detector `regras-gps-v1` gera os candidatos e o modelo de triagem avalia o lote.
 5. Em **Fila de eventos**, revise um item pendente: confira o horário simulado em BRT, a evidência, o nome do modelo de triagem (`triage.model`) e a justificativa. Escolha **Aceitar**, **Ajustar texto** ou **Rejeitar**, marque opcionalmente **Criar interdição no roteamento** e clique em **Registrar decisão**.
 6. Confira o efeito imediato: o aviso aparece em **Avisos publicados** (e na aba **Riscos** do passageiro), a interdição aparece em **Interdições ativas** (e passa a desviar novas rotas no Modo Passageiro) e o registro entra nos downloads de `eventos.csv` e `decisoes.csv`.
