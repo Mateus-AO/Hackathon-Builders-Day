@@ -125,16 +125,17 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
           </li>
         </ol>
 
-        {route.reasons.length > 0 && (
-          <section className="koe-why">
-            <h2>Por que esta rota</h2>
-            <ul>
-              {route.reasons.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <section className="koe-why">
+          <h2>Por que esta rota</h2>
+          <ul>
+            <li>Passagem: {fare(route.fareCents)}</li>
+            <li suppressHydrationWarning>
+              Chegada prevista às{" "}
+              {new Date(Date.now() + route.durationSeconds * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}{" "}
+              ({minutes(route.durationSeconds)} de viagem)
+            </li>
+          </ul>
+        </section>
       </main>
       <div className="koe-footer">
         <button type="button" className="koe-btn ghost" onClick={onSave} disabled={saved}>
