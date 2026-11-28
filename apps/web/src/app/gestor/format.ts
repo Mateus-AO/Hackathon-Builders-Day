@@ -181,7 +181,7 @@ export function parseClosureReason(reason: string): { replayDate?: string; text:
 }
 
 /** "Comboio · Linha 483": o evento em palavras, no lugar do id, para tabelas e listas. */
-export function eventLabel(event: Pick<TransitEvent, "kind" | "line">): string {
+export function eventLabel(event: { kind: EventKind; line?: string }): string {
   return `${KIND_LABEL[event.kind].replace(/\s*\(.*\)$/, "")}${event.line ? ` · Linha ${event.line}` : ""}`;
 }
 
