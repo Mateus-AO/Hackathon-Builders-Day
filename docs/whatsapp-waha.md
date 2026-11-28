@@ -101,7 +101,7 @@ No vercel.com pelo celular: **Project → Settings → Environment Variables**, 
 | `WAHA_SESSION` | `default` |
 | `WAHA_WEBHOOK_HMAC_KEY` | mesma `HMAC_KEY` do `WHATSAPP_HOOK_HMAC_KEY` |
 | `WAHA_ALERT_CHAT_IDS` | chats que recebem alertas, separados por vírgula (ex.: `5521999999999@c.us`) |
-| `ALERTS_TOKEN` | segredo exigido para enviar alertas reais e limpar inscritos (o `GESTOR_TOKEN` também vale) |
+| `ALERTS_TOKEN` | segredo exigido para enviar alertas reais e limpar inscritos (o `GESTOR_TOKEN` não vale: ele é público na demo) |
 | `PUBLIC_APP_URL` | opcional; padrão `https://hackathon-builders-day.vercel.app` |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | já criadas pela integração Upstash; o webhook usa para a conversa, o limite e o dedupe |
 
@@ -131,7 +131,7 @@ curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/al
 
 ```bash
 curl -X DELETE 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/alerts' \
-  -H 'Authorization: Bearer <ALERTS_TOKEN ou GESTOR_TOKEN>'
+  -H 'Authorization: Bearer <ALERTS_TOKEN>'
 # {"cleared":true}
 ```
 

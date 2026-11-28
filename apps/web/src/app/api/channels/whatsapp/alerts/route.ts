@@ -12,16 +12,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-/** Aceita `ALERTS_TOKEN` ou `GESTOR_TOKEN`; sem nenhum dos dois configurado, recusa sempre. */
+/**
+ * Aceita só `ALERTS_TOKEN`; sem ele configurado, recusa sempre. O `GESTOR_TOKEN` é público na demo
+ * (botão "Entrar como jurado"), então não pode disparar WhatsApp para todos os inscritos.
+ */
 function hasValidToken(request: Request): boolean {
   const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!given) return false;
-  return [process.env.ALERTS_TOKEN, process.env.GESTOR_TOKEN]
-    .map((token) => token?.trim())
-    .some((expected) => Boolean(expected) && secretsMatch(given, expected!));
+  const expected = process.env.ALERTS_TOKEN?.trim();
+  return Boolean(expected) && secretsMatch(given, expected!);
 }
 
-const UNAUTHORIZED = "exige Authorization: Bearer <ALERTS_TOKEN ou GESTOR_TOKEN>";
+const UNAUTHORIZED = "exige Authorization: Bearer <ALERTS_TOKEN>";
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -36,7 +38,7 @@ function parseAlert(body: unknown): (ProactiveAlert & { chatIds?: string[] }) | 
 
 /**
  * Alerta proativo de um evento aprovado no Gestor Público. Envio real exige
- * `Authorization: Bearer $ALERTS_TOKEN` (ou `$GESTOR_TOKEN`); `?dryRun=1` mostra o texto e os destinatários sem enviar.
+ * `Authorization: Bearer $ALERTS_TOKEN`; `?dryRun=1` mostra o texto e os destinatários sem enviar.
  */
 export async function POST(request: Request): Promise<Response> {
   const dryRun = isDryRun(request.url);

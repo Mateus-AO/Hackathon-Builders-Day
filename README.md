@@ -52,7 +52,7 @@ O projeto usa um monorepo com duas partes em `apps/` e uma ponte local opcional 
 
 Nenhum candidato detectado ou triado pela IA vira aviso ao passageiro ou interdição automaticamente:
 
-- O painel web em [`/gestor`](https://hackathon-builders-day.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) permite ler eventos, interdições, avisos e CSVs sem login. Para rodar detecção no replay, cadastrar evento manual, registrar decisão ou criar e encerrar interdições, o operador informa o `GESTOR_TOKEN` no topo da tela (salvo apenas no `localStorage` do navegador e enviado no header `Authorization: Bearer`).
+- O painel web em [`/gestor`](https://hackathon-builders-day.vercel.app/gestor) ([`apps/web/src/app/gestor/`](apps/web/src/app/gestor/)) permite ler eventos, interdições, avisos e CSVs sem login. Para rodar detecção no replay, cadastrar evento manual, registrar decisão ou criar e encerrar interdições, o operador informa o `GESTOR_TOKEN` no topo da tela (salvo apenas no `localStorage` do navegador e enviado no header `Authorization: Bearer`). Na demo, o botão **Entrar como jurado** preenche o token público `jurado-builders-day` e o operador “Jurado”.
 - Cada evento pendente recebe uma decisão única em `POST /api/events/{id}/decision` com `verdict` (`aceitou`, `ajustou` ou `rejeitou`), nome do operador, texto final e interdição opcional (`closure`).
 - A decisão fica gravada e sai nos CSVs em `GET /api/events/eventos.csv` e `GET /api/events/decisoes.csv` (com botões de download direto no painel `/gestor`).
 - Quando a decisão gera texto final, o aviso aparece em `GET /api/alerts` (exibido na aba **Riscos** do passageiro e em `/gestor`), dispara alerta proativo no WhatsApp via WAHA em segundo plano (`after()`) somente para `WAHA_ALERT_CHAT_IDS` e passageiros que enviaram `avisar` (com prefixo `[Replay AAAA-MM-DD]` para eventos do replay e rótulo `Buraco na operação` para `buraco`) e, se trouxer `closure`, bloqueia os trechos afetados no roteamento em até 1 segundo via Upstash Redis. O operador também pode criar ou encerrar interdições diretas em `/gestor` (`POST /api/closures` e `DELETE /api/closures/{id}`).
@@ -84,7 +84,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 ## Deploy e como testar
 
 - **Modo Passageiro:** [https://hackathon-builders-day.vercel.app](https://hackathon-builders-day.vercel.app) (sem login)
-- **Modo Gestor Público:** [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) (leitura aberta; o acesso de demonstração `GESTOR_TOKEN` para ações de escrita é enviado aos jurados por canal privado)
+- **Modo Gestor Público:** [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) (leitura aberta; para aprovar ou rejeitar alertas, clique em **Entrar como jurado**, sem senha para pedir. O token público de demonstração é `jurado-builders-day`)
 
 ### Passo a passo no navegador (fluxo do passageiro)
 
@@ -102,7 +102,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 
 1. Abra [https://hackathon-builders-day.vercel.app/gestor](https://hackathon-builders-day.vercel.app/gestor) ou clique em **Modo Gestor Público →** no rodapé da tela inicial.
 2. Sem token, você já pode inspecionar a fila de eventos, as interdições ativas, os avisos publicados e baixar `eventos.csv` e `decisoes.csv`.
-3. Para testar a detecção, a triagem e a decisão humana, cole o acesso de demonstração (`GESTOR_TOKEN`, enviado aos jurados por canal privado) no campo **Token do gestor (GESTOR_TOKEN)** e informe seu nome no campo **Operador**.
+3. Para testar a detecção, a triagem e a decisão humana, clique em **Entrar como jurado** no topo do painel. O botão preenche o token público de demonstração (`jurado-builders-day`) e o operador “Jurado”; troque o nome se quiser que a decisão fique registrada com ele.
 4. Em **Rodar detecção no GPS gravado**, escolha a linha (`483` ou `557`) e um **Instante simulado (BRT)** na janela de sábado 21/11/2026 (10h20 a 11h30) e clique em **Rodar detecção**. O detector `regras-gps-v1` gera os candidatos e o modelo de triagem avalia o lote.
 5. Em **Fila de eventos**, revise um item pendente: confira o horário simulado em BRT, a evidência, o nome do modelo de triagem (`triage.model`) e a justificativa. Escolha **Aceitar**, **Ajustar texto** ou **Rejeitar**, marque opcionalmente **Criar interdição no roteamento** e clique em **Registrar decisão**.
 6. Confira o efeito imediato: o aviso aparece em **Avisos publicados** (e na aba **Riscos** do passageiro), a interdição aparece em **Interdições ativas** (e passa a desviar novas rotas no Modo Passageiro) e o registro entra nos downloads de `eventos.csv` e `decisoes.csv`.
@@ -159,7 +159,7 @@ curl -sS https://hackathon-builders-day.vercel.app/api/events/eventos.csv
 curl -sS https://hackathon-builders-day.vercel.app/api/events/decisoes.csv
 ```
 
-Onde conferir o resultado: `/api/events` retorna os eventos registrados e a janela de replay (`lines: ["483", "557"]`, `2026-11-21T10:20:00-03:00` a `11:30:00-03:00`); `/api/alerts` e `/api/closures` retornam avisos e interdições ativos; os dois endpoints `.csv` retornam os cabeçalhos no formato oficial da Trilha 1. Rotas de escrita do Gestor (`POST /api/events/detect`, `POST /api/events`, `POST /api/events/{id}/decision`, `POST /api/closures`, `DELETE /api/closures/{id}` e `DELETE /api/channels/whatsapp/alerts`) exigem `Authorization: Bearer $GESTOR_TOKEN` no deploy (documentadas em [`apps/web/README.md`](apps/web/README.md)).
+Onde conferir o resultado: `/api/events` retorna os eventos registrados e a janela de replay (`lines: ["483", "557"]`, `2026-11-21T10:20:00-03:00` a `11:30:00-03:00`); `/api/alerts` e `/api/closures` retornam avisos e interdições ativos; os dois endpoints `.csv` retornam os cabeçalhos no formato oficial da Trilha 1. Rotas de escrita do Gestor (`POST /api/events/detect`, `POST /api/events`, `POST /api/events/{id}/decision`, `POST /api/closures` e `DELETE /api/closures/{id}`) exigem `Authorization: Bearer $GESTOR_TOKEN` no deploy (na demo, o token público `jurado-builders-day`); o envio e a limpeza de alertas do WhatsApp (`/api/channels/whatsapp/alerts`) exigem o `ALERTS_TOKEN`, que continua secreto (rotas documentadas em [`apps/web/README.md`](apps/web/README.md)).
 
 ### Declaração sobre dados ao vivo, histórico, replay e exemplos fixos
 
