@@ -53,7 +53,7 @@ Humanos decidem acima de agentes. Só o lead redistribui trabalho entre pessoas.
 
 ## Contratos
 
-Ainda não há pasta de contratos neste repositório.
+Os tipos compartilhados ficam em [apps/web/src/domain/types.ts](apps/web/src/domain/types.ts); o contrato do serviço de sinais está em [apps/web/README.md](apps/web/README.md). Mudou um contrato, avise os donos no board.
 
 ## Skills dos agentes
 
