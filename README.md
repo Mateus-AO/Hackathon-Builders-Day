@@ -39,7 +39,7 @@ O projeto usa um monorepo com duas partes em `apps/` e uma ponte local opcional 
 
 1. **Agente do passageiro (`POST /api/chat` e `POST /api/channels/whatsapp/webhook`):** ambos chamam `handleChatMessage` em [`apps/web/src/lib/chat/handle-chat.ts`](apps/web/src/lib/chat/handle-chat.ts). O fluxo tem quatro passos:
    - Extrai origem, destino e preferências do texto livre com esquema validado em Zod (`extractionSchema`).
-   - Resolve lugares pelo dicionário do Rio (`apps/web/src/lib/chat/places.ts`, com fallback de coordenada apenas dentro do município). Quando falta origem ou destino, salva o rascunho no Upstash Redis por 30 minutos e pergunta o dado faltante.
+   - Resolve lugares pelo dicionário local do Rio (`apps/web/src/lib/chat/places.ts`, incluindo estações e terminais), depois pelo geocodificador OpenStreetMap Nominatim (`apps/web/src/lib/chat/geocode.ts`, restrito ao município do Rio, bloqueando termos vagos e creditando `Localização: OpenStreetMap.`) e, por último, por coordenada sugerida pelo modelo dentro do município. Quando falta origem ou destino, salva o rascunho no Upstash Redis por 30 minutos e pergunta o dado faltante.
    - Chama o motor de rotas (`apps/web/src/lib/routing/engine.ts`) sobre o grafo GTFS em memória (7.485 paradas e 935 padrões de ônibus da SMTR somados a MetrôRio L1, L2 e L4 e VLT L1, L2 e L3). O motor consulta `TransitSignalProvider` em até 4 rodadas para remover trechos bloqueados por interdições e recalcular rotas considerando atraso e risco. Para links diretos do WhatsApp com coordenadas (`/?from=...&to=...`), o frontend chama `POST /api/routes` ([`apps/web/src/app/api/routes/route.ts`](apps/web/src/app/api/routes/route.ts)), que roda o motor de rotas direto sem chamar o LLM.
    - Redige uma explicação curta em português a partir das rotas calculadas e das interdições evitadas.
 2. **Fontes de resposta do `/api/chat` (`AgentChain` em [`apps/web/src/lib/chat/agent/chain.ts`](apps/web/src/lib/chat/agent/chain.ts)):** a cadeia segue a ordem de `AGENT_PROVIDERS` (padrão `bridge,gateway,demo`) e informa no campo `sources.agent` qual camada respondeu:
@@ -68,7 +68,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 
 - **Web (`apps/web/package.json`):** Next.js 16, React 19, TypeScript 5.9, Zod 4, Vercel AI SDK (`ai` e `@ai-sdk/google`), Leaflet 1.9, Vitest 5 e Google Fonts (`Inter` e `Inter Tight`).
 - **Modelo e sinais (`apps/model`):** Python 3.11+, NumPy, FastAPI, Uvicorn, Shapely e suporte opcional a LightGBM (`modelo_eta.py`).
-- **Serviços externos e modelos de IA:** Vercel (hospedagem web), Railway (serviço de sinais e WAHA), Upstash Redis (estado do chat, interdições, eventos, inscritos do WhatsApp e deduplicação do webhook), WAHA (`devlikeapro/waha`), Tailscale (túnel da ponte CLI local), tiles de mapa do OpenStreetMap (`tile.openstreetmap.org`), Claude Haiku 5.5 e Sonnet 5.5 (Anthropic) e Gemini 4 Neon (Google).
+- **Serviços externos e modelos de IA:** Vercel (hospedagem web), Railway (serviço de sinais e WAHA), Upstash Redis (estado do chat, interdições, eventos, inscritos do WhatsApp e deduplicação do webhook), WAHA (`devlikeapro/waha`), Tailscale (túnel da ponte CLI local), OpenStreetMap (tiles de mapa em `tile.openstreetmap.org` e geocodificação Nominatim em `nominatim.openstreetmap.org`), Claude Haiku 5.5 e Sonnet 5.5 (Anthropic) e Gemini 4 Neon (Google).
 
 ### Scripts de referência e skills de terceiros
 
