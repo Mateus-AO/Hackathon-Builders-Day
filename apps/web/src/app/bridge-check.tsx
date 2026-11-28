@@ -87,7 +87,7 @@ export function BridgeCheckButton() {
           cursor: checking ? "wait" : "pointer",
         }}
       >
-        {checking ? "Testando..." : "Testar conexão Tailscale"}
+        {checking ? "Testando..." : "Testar conexão Tailscale (temporário)"}
       </button>
       {state.phase === "done" && (
         <span role="status" style={{ fontSize: 14 }}>
