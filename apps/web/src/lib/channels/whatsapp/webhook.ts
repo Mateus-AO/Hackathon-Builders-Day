@@ -1,0 +1,125 @@
+import type { ChatRequest, ChatResponse } from "@/domain/types";
+import { chatRequestSchema, MAX_TEXT_CHARS } from "@/lib/chat/schema";
+import type { MessageDeduper } from "./dedupe";
+import { AGENT_FAILED, formatChatReply, MEDIA_NOT_SUPPORTED } from "./format";
+import {
+  createWahaClient,
+  type IncomingWhatsAppMessage,
+  isValidWahaSignature,
+  parseWahaEvent,
+  type WahaConfig,
+} from "./waha";
+
+export type WhatsAppDeps = {
+  /** `handleChatMessage` já ligado ao store e ao agente; o mesmo contrato do `POST /api/chat`. */
+  chat: (input: ChatRequest) => Promise<ChatResponse>;
+  /** Ausente: dry run, as respostas voltam no corpo e nada é enviado. */
+  waha?: WahaConfig;
+  /** Presente: exige `X-Webhook-Hmac` válido (WHATSAPP_HOOK_HMAC_KEY do WAHA). */
+  hmacKey?: string;
+  /** Base dos links para o mapa web. */
+  appUrl: string;
+  /** Descarta reentregas do WAHA. Só vale com WAHA ligado: o dry run responde toda vez. */
+  isFirstDelivery?: MessageDeduper;
+  /** Limite de mensagens por passageiro; `false` não responde. */
+  allow?: (userId: string) => Promise<boolean>;
+};
+
+export type WebhookResponse = {
+  status: 200 | 400 | 401 | 429;
+  body: {
+    handled: boolean;
+    reason?: string;
+    chatId?: string;
+    replies?: string[];
+    sent?: boolean;
+    error?: string;
+    /** O que o chat respondeu, para o dry run mostrar o mesmo contrato da web. */
+    chat?: Pick<ChatResponse, "status" | "sources">;
+  };
+};
+
+/**
+ * Só localização, sem texto: o `ChatRequest` exige texto. Esta frase não cita lugar nenhum
+ * (nem para as regras do modo demo, que não acham conector nem resposta curta), então o chat
+ * usa o pin como origem.
+ */
+export const LOCATION_ONLY_TEXT = "Já mandei meu ponto de partida pelo GPS, pode seguir";
+
+function toChatRequest(message: IncomingWhatsAppMessage): ChatRequest | undefined {
+  const text = message.text?.slice(0, MAX_TEXT_CHARS) ?? (message.location ? LOCATION_ONLY_TEXT : undefined);
+  const parsed = chatRequestSchema.safeParse({
+    channel: "whatsapp",
+    userId: message.chatId,
+    text,
+    ...(message.location ? { location: message.location } : {}),
+  });
+  return parsed.success ? parsed.data : undefined;
+}
+
+async function replyTo(
+  message: IncomingWhatsAppMessage,
+  deps: WhatsAppDeps,
+): Promise<{ replies: string[]; chat?: WebhookResponse["body"]["chat"] }> {
+  const input = toChatRequest(message);
+  if (!input) return { replies: [MEDIA_NOT_SUPPORTED] };
+  try {
+    const response = await deps.chat(input);
+    return { replies: [formatChatReply(response, deps.appUrl)], chat: { status: response.status, sources: response.sources } };
+  } catch (error) {
+    console.error("[whatsapp] chat falhou", error instanceof Error ? error.name : "erro");
+    return { replies: [AGENT_FAILED] };
+  }
+}
+
+/**
+ * Recebe um evento do webhook do WAHA, passa a mensagem para `handleChatMessage` e responde pelo
+ * WAHA. Sempre responde 200 a eventos válidos com WAHA ligado, para o WAHA não reenviar e
+ * duplicar a resposta.
+ */
+export async function handleWhatsAppWebhook(
+  rawBody: string,
+  headers: Headers,
+  deps: WhatsAppDeps,
+): Promise<WebhookResponse> {
+  if (deps.hmacKey && !isValidWahaSignature(rawBody, headers.get("x-webhook-hmac"), deps.hmacKey)) {
+    return { status: 401, body: { handled: false, error: "assinatura HMAC inválida" } };
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(rawBody);
+  } catch {
+    return { status: 400, body: { handled: false, error: "corpo não é JSON" } };
+  }
+  const event = parseWahaEvent(json);
+  if (!event) return { status: 400, body: { handled: false, error: "não é um evento do WAHA" } };
+  if (event.kind === "ignored") return { status: 200, body: { handled: false, reason: event.reason } };
+
+  const { message } = event;
+  // O dry run é o teste dos jurados: repetir o mesmo evento precisa responder de novo.
+  if (deps.waha && deps.isFirstDelivery && !(await deps.isFirstDelivery(message.messageId))) {
+    return { status: 200, body: { handled: false, reason: "mensagem já respondida" } };
+  }
+  if (deps.allow && !(await deps.allow(message.chatId))) {
+    // Sem resposta pelo WhatsApp, para não alimentar um loop com outro robô.
+    return { status: deps.waha ? 200 : 429, body: { handled: false, reason: "muitas mensagens em pouco tempo" } };
+  }
+
+  const { replies, chat } = await replyTo(message, deps);
+  if (!deps.waha) {
+    return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: false, chat } };
+  }
+
+  const client = createWahaClient(deps.waha);
+  try {
+    for (const text of replies) await client.sendText(message.chatId, text);
+  } catch (error) {
+    console.error("[whatsapp] envio pelo WAHA falhou", error);
+    return {
+      status: 200,
+      body: { handled: true, chatId: message.chatId, replies, sent: false, chat, error: "envio pelo WAHA falhou" },
+    };
+  }
+  return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: true, chat } };
+}
