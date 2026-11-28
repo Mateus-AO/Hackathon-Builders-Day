@@ -453,3 +453,5 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 /* Rota atual: as bolinhas e a linha da lista não passam por cima do cabeçalho fixo */
 .koe-live { position: relative; z-index: 0; isolation: isolate; }
 .view-viagem .koe-header { z-index: 30; }
+.koe-header { z-index: 30; isolation: isolate; }
+.koe-live, .koe-live li, .koe-live-rail { isolation: isolate; }
