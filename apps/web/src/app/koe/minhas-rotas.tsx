@@ -106,7 +106,7 @@ export function MinhasRotas({
             </button>
           </form>
         </section>
-        <p className="koe-note">Suas rotas ficam salvas neste aparelho. As rotas e o alerta de alagamento que vêm de início são exemplos.</p>
+        <p className="koe-note">Suas rotas ficam salvas neste aparelho.</p>
       </main>
     </>
   );

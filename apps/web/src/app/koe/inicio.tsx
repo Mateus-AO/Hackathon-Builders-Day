@@ -68,7 +68,7 @@ export function Inicio({
               Editar
             </button>
           </div>
-          {hasExampleTrips(trips) && <Simulado>Rotas de exemplo: tempos e alertas destes cartões são fixos, não ao vivo. Ao abrir, a busca é real.</Simulado>}
+          {hasExampleTrips(trips) && <Simulado>Rotas, pontos e horários de exemplo, não ao vivo. Ao abrir uma rota, a busca é real.</Simulado>}
           {trips.length === 0 && <p className="koe-note">Nenhuma rota salva. Salve uma em Minhas rotas.</p>}
           {trips.map((t, i) =>
             t.problem ? (
@@ -128,7 +128,7 @@ export function Inicio({
           <div className="koe-section-head">
             <h2>Perto de você</h2>
           </div>
-          <Simulado>Pontos, linhas e horários de exemplo. A previsão ao vivo ainda não está ligada.</Simulado>
+          {!hasExampleTrips(trips) && <Simulado>Pontos, linhas e horários de exemplo. A previsão ao vivo ainda não está ligada.</Simulado>}
           {stops.map((st, i) => (
             <article key={st.name} className="koe-stopcard" style={{ animationDelay: `${40 + i * 60}ms` }}>
               <div className="koe-stopcard-head">

@@ -314,7 +314,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   .koe-main-grid > .koe-sim, .koe-main-grid > .koe-note { grid-column: 1 / -1; }
   .view-busca .koe-main { max-width: 1144px; }
   .koe-turns { max-width: 720px; }
-  .koe-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+  .koe-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; }
   .view-minhas-rotas .koe-cards { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
   .koe-main-route { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .koe-main-route > .koe-card-kicker, .koe-main-route > .koe-sim { grid-column: 1 / -1; }

@@ -210,7 +210,7 @@ function Login({ onLogin }: { onLogin: (user: string) => void }) {
         </label>
         <FormError error={error} />
         <button type="submit" className="g-primary" disabled={busy}>{busy ? "Conferindo…" : "Entrar"}</button>
-        <p className="g-muted small">Tudo é conferido no servidor. A sessão dura 12 horas e o token não fica salvo no navegador. <Link href="/">Voltar ao app do passageiro</Link></p>
+        <p className="g-muted small"><Link href="/">Voltar ao app do passageiro</Link></p>
       </form>
     </div>
   );
@@ -286,7 +286,6 @@ function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark
               {!!counts[n.id] && <span className={`g-nav-count${n.id === "fila" ? " hot" : ""}`}>{counts[n.id]}</span>}
             </a>
           ))}
-          <p className="g-nav-foot">Toda publicação passa por uma pessoa. Detecção sobre GPS gravado (replay).</p>
         </nav>
 
         <main className="g-page" aria-label={current.label}>
