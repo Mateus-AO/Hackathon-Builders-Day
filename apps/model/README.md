@@ -64,7 +64,22 @@ python avaliar_local.py --sem-gbm
 | + corredor e chegadas do dia | `--sem-gbm --janela-transito 1200` | 80,63% | 97,6% | 82,9% | 62,4% |
 | **Corredor, janela de 30 min e chegadas do dia (CSVs atuais)** | `--sem-gbm` | **80,41%** | 97,8% | 82,6% | 61,8% |
 
+| **v3 + correção por LightGBM com calibração por horizonte (CSVs atuais)** | `entregar_lgbm_v3.py` | **84,0%** | 96,9% | 85,8% | 70,0% |
+
 O trânsito recente da frota vale cerca de 2,9 pontos (80,41% contra 77,49%).
+
+### Correção por LightGBM (CSVs atuais)
+
+A heurística v3 dá a previsão base; um LightGBM (perda L1, 600 rodadas, `min_data_in_leaf` 1000) aprende o erro dela no alvo `log((y + 30) / (base + 30))` a partir de 66 atributos: posição e distância restante no traçado, velocidades do veículo em 60/180/300/600 s, trânsito do corredor e trânsito típico (`data/trafego_tipico.json`), atraso a montante, headway e ônibus da frente. A fração da correção aplicada e a calibração por faixa de horizonte (0-5, 5-10 e 10+ min) foram escolhidas só por validação cruzada entre 07 e 14/11. No holdout de 21/11, medido com o `avaliar_previsao.py` oficial: 84,0% (8.988 de 10.703), contra 80,4% da v3 pura. Para os CSVs, o modelo foi retreinado com 07, 14 e 21/11 (`modelos/lgbm-residual-v3.txt`, calibração em `modelos/calibracao-residual-log-todos.json`).
+
+```sh
+pip install -r requirements-modelo.txt
+python integrar_v3_reserva.py   # gera os atributos e mede no holdout de 21/11
+python entregar_lgbm_v3.py      # retreina com os 3 sábados e grava os dois CSVs
+python checar_entrega.py
+```
+
+Testamos também uma rede neural (MLP residual, mesmas entradas): 82,99% no mesmo holdout da v2, sem ganho sobre o LightGBM; ver `estudos/`.
 
 Os parâmetros foram escolhidos em dois outros instantes (14/11 às 14h10 e 21/11 às 13h40 UTC), onde a combinação atual teve a maior média: 82,06% contra 80,83% da versão com passagens no mesmo par. No holdout, as quatro variantes com corredor diferem menos de 0,25 ponto, o que está dentro do ruído de uma amostra deste tamanho.
 
