@@ -67,7 +67,7 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
       <main className="koe-main">
         {turns.length === 0 && (
           <section className="koe-empty">
-            <p>Escreva do seu jeito, com origem e destino. O Koé procura ônibus, metrô e VLT e desvia de interdições.</p>
+            <p>Escreva do seu jeito, com origem e destino. O koé procura ônibus, metrô e VLT e desvia de interdições.</p>
             <div className="koe-chips">
               {SUGGESTIONS.map((s) => (
                 <button key={s} type="button" className="koe-chip" onClick={() => void send(s)}>

@@ -150,7 +150,7 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
             {sw("loc", "Usar minha localização", "Para achar pontos perto de você")}
           </div>
         </section>
-        <p className="koe-note">Koé · versão de demonstração.</p>
+        <p className="koe-note">koé · versão de demonstração.</p>
       </main>
     </>
   );
