@@ -180,9 +180,10 @@ export function MinhasRotasPage() {
 }
 
 export function RiscosPage() {
+  const { trips } = useKoe();
   return (
     <View name="riscos">
-      <Riscos />
+      <Riscos trips={trips} />
     </View>
   );
 }
