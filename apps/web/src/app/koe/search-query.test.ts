@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { searchFromParams } from "./search-query";
+import { coordsParamsFromRequest, searchFromParams } from "./search-query";
 
 const s = (q: string) => searchFromParams(new URLSearchParams(q));
 const text = (q: string) => {
@@ -28,5 +28,16 @@ describe("searchFromParams", () => {
   it("link do WhatsApp com coordenadas vai direto ao roteamento", () => {
     const r = s("from=-22.951,-43.184&to=-22.913,-43.18&fromName=Botafogo&toName=Lapa");
     expect(r).toMatchObject({ kind: "coords", origin: { name: "Botafogo", location: { lat: -22.951, lng: -43.184 } }, destination: { name: "Lapa" } });
+  });
+  it("coordsParamsFromRequest faz round-trip com searchFromParams", () => {
+    const params = coordsParamsFromRequest({
+      origin: { name: "Botafogo", location: { lat: -22.951, lng: -43.184 } },
+      destination: { name: "Lapa", location: { lat: -22.913, lng: -43.18 } },
+    });
+    expect(searchFromParams(params)).toMatchObject({
+      kind: "coords",
+      origin: { name: "Botafogo", location: { lat: -22.951, lng: -43.184 } },
+      destination: { name: "Lapa", location: { lat: -22.913, lng: -43.18 } },
+    });
   });
 });

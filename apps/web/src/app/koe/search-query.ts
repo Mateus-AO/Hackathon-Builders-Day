@@ -1,4 +1,4 @@
-import type { Place } from "@/domain/types";
+import type { Place, RouteRequest } from "@/domain/types";
 import { parseRouteLink } from "./route-link";
 
 /** Limite do campo de busca: o mesmo `maxLength` do input. */
@@ -26,4 +26,16 @@ export function searchFromParams(params: Params): Search | null {
   const to = params.get("to")?.trim();
   const text = (q || (from && to ? `De ${from} para ${to}` : to ? `Quero ir para ${to}` : from ? `Saindo de ${from}` : "")).slice(0, MAX);
   return text ? { kind: "text", key: text, text } : null;
+}
+
+/** Serializa origem e destino resolvidos para uma URL de `/rotas` autossuficiente e recarregável. */
+export function coordsParamsFromRequest(request: Pick<RouteRequest, "origin" | "destination">): URLSearchParams {
+  const next = new URLSearchParams();
+  next.set("from", `${request.origin.location.lat},${request.origin.location.lng}`);
+  next.set("to", `${request.destination.location.lat},${request.destination.location.lng}`);
+  const fromName = request.origin.name?.trim();
+  const toName = request.destination.name?.trim();
+  if (fromName) next.set("fromName", fromName);
+  if (toName) next.set("toName", toName);
+  return next;
 }
