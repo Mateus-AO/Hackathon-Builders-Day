@@ -132,6 +132,7 @@ const server = createServer(async (req, res) => {
   } catch (error) {
     return send(res, error.message === "too_big" ? 413 : 400, { error: "body" });
   }
+  if (body && body.step === "health") return send(res, 200, { ok: true });
   if (!validRequest(body)) return send(res, 400, { error: "shape" });
 
   running++;
