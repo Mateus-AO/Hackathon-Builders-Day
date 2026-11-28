@@ -60,6 +60,53 @@ describe("/api/closures", () => {
     expect((await remove(closure.id)).status).toBe(404);
   });
 
+  it("filters expired closures out of GET while keeping active and upcoming closures", async () => {
+    const nowMs = Date.now();
+    const iso = (offsetMinutes: number) => new Date(nowMs + offsetMinutes * 60_000).toISOString();
+
+    const createdIds: string[] = [];
+    const create = async (payload: Record<string, unknown>): Promise<Closure> => {
+      const response = await post(JSON.stringify(payload));
+      expect(response.status).toBe(201);
+      const { closure } = (await response.json()) as { closure: Closure };
+      createdIds.push(closure.id);
+      return closure;
+    };
+
+    try {
+      const expired = await create({
+        ...valid,
+        kind: "planned",
+        reason: "Interdição já encerrada",
+        startsAt: iso(-120),
+        endsAt: iso(-5),
+      });
+      const activeWindow = await create({
+        ...valid,
+        kind: "planned",
+        reason: "Interdição em andamento",
+        startsAt: iso(-30),
+        endsAt: iso(60),
+      });
+      const upcoming = await create({
+        ...valid,
+        kind: "planned",
+        reason: "Interdição futura agendada",
+        startsAt: iso(120),
+        endsAt: iso(240),
+      });
+
+      const returnedIds = (await listed()).map(({ id }) => id);
+      expect(returnedIds).not.toContain(expired.id);
+      expect(returnedIds).toContain(activeWindow.id);
+      expect(returnedIds).toContain(upcoming.id);
+    } finally {
+      for (const id of createdIds) {
+        await remove(id);
+      }
+    }
+  });
+
   describe("with GESTOR_TOKEN set", () => {
     afterEach(() => vi.unstubAllEnvs());
 

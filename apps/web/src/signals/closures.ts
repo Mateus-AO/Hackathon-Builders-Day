@@ -6,11 +6,35 @@ function touchesStop(segment: RouteSegment, stopIds: readonly string[]): boolean
 }
 
 /** Vale de `startsAt` (inclusive) até `endsAt` (exclusive); `at` em ISO 8601 com fuso. */
-function isActiveAt(closure: Closure, at: string): boolean {
+export function isActiveAt(closure: Closure, at: string): boolean {
   const time = Date.parse(at);
-  const startsBefore = closure.startsAt === undefined || Date.parse(closure.startsAt) <= time;
-  const endsAfter = closure.endsAt === undefined || time < Date.parse(closure.endsAt);
-  return startsBefore && endsAfter;
+  if (Number.isNaN(time)) return false;
+  if (closure.startsAt !== undefined) {
+    const start = Date.parse(closure.startsAt);
+    if (Number.isNaN(start) || time < start) return false;
+  }
+  if (closure.endsAt !== undefined) {
+    const end = Date.parse(closure.endsAt);
+    if (Number.isNaN(end) || time >= end) return false;
+  }
+  return true;
+}
+
+/** `true` quando a interdição tem `endsAt` igual ou anterior a `at`. */
+export function isExpiredAt(closure: Closure, at: string): boolean {
+  if (closure.endsAt === undefined) return false;
+  const time = Date.parse(at);
+  const end = Date.parse(closure.endsAt);
+  if (Number.isNaN(time) || Number.isNaN(end)) return false;
+  return end <= time;
+}
+
+/** Mantém interdições ativas ou agendadas, descartando as que já expiraram em `at`. */
+export function filterActiveOrUpcoming(
+  closures: readonly Closure[],
+  at: string = new Date().toISOString(),
+): Closure[] {
+  return closures.filter((closure) => !isExpiredAt(closure, at));
 }
 
 /** Sinal de bloqueio da interdição para o trecho em `at`, ou `undefined` se ela não o afeta. */

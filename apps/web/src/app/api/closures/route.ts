@@ -1,14 +1,20 @@
 import { NextResponse } from "next/server";
-import { ClosureValidationError, getClosureStore, parseNewClosure } from "@/signals";
+import {
+  ClosureValidationError,
+  filterActiveOrUpcoming,
+  getClosureStore,
+  parseNewClosure,
+} from "@/signals";
 import { requireGestor } from "./gestor-auth";
 import { storeUnavailable } from "./store-unavailable";
 
 export const dynamic = "force-dynamic";
 
-/** Interdições cadastradas, ativas ou agendadas. */
+/** Interdições cadastradas, ativas ou agendadas (expiradas ficam de fora). */
 export async function GET() {
   try {
-    return NextResponse.json({ closures: await getClosureStore().list() });
+    const closures = filterActiveOrUpcoming(await getClosureStore().list());
+    return NextResponse.json({ closures });
   } catch (error) {
     return storeUnavailable("listar", error);
   }
