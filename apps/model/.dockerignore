@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!requirements-service.txt
+!signal_service.py
+!external_risk.py
+!data/
+!data/**
+**/*.csv
+**/__pycache__/
+**/.uv-cache/
+**/saida/
+**/dados/
+data/**/*.py

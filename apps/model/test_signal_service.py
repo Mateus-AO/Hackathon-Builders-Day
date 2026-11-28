@@ -7,6 +7,19 @@ import signal_service
 from external_risk import RiskSources
 
 
+def test_health(monkeypatch):
+    sources = RiskSources()
+    sources.index = {'generated_at': '2026-11-28T12:00:00Z'}
+    sources.stats = {'period': 'novembro de 2026'}
+    sources.rain = (('estação',), ('outra estação',))
+    monkeypatch.setattr(signal_service, 'sources', sources)
+    response = TestClient(signal_service.app).get('/health')
+    assert response.status_code == 200
+    assert response.json() == {'ok': True, 'rain_stations': 2,
+                               'index_generated_at': '2026-11-28T12:00:00Z',
+                               'stats_period': 'novembro de 2026'}
+
+
 def test_contract_and_sources(monkeypatch):
     sources = RiskSources()
     sources.index = {'generated_at': '2026-11-28T12:00:00Z', 'latest_month': '2026-10',

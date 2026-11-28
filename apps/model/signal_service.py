@@ -18,6 +18,13 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.get('/health')
+def health():
+    return {'ok': True, 'rain_stations': len(sources.rain),
+            'index_generated_at': sources.index.get('generated_at'),
+            'stats_period': sources.stats.get('period')}
+
+
 @app.post('/signals')
 def signals(request: dict):
     segments = request.get('segments')
