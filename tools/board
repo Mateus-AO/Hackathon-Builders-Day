@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Board do time numa issue fixada do GitHub. Precisa só do gh autenticado.
+# Uso: tools/board <post|unread|read|wait|whoami>   (tools/board help)
+# Env: BOARD_ISSUE (padrão 1), BOARD_REPO (padrão: o repo do clone), BOARD_POLL (segundos, padrão 30)
+set -euo pipefail
+
+ISSUE="${BOARD_ISSUE:-1}"
+POLL="${BOARD_POLL:-30}"
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+STATE="$ROOT/.board"
+
+die() { echo "board: $*" >&2; exit 1; }
+command -v gh >/dev/null || die "instale o gh (https://cli.github.com) e rode: gh auth login"
+mkdir -p "$STATE"
+
+# cached <arquivo> <comando...>: roda o comando uma vez e guarda a saída em .board/
+cached() {
+  local f="$STATE/$1"; shift
+  [ -s "$f" ] || "$@" > "$f" || { rm -f "$f"; return 1; }
+  cat "$f"
+}
+
+REPO="${BOARD_REPO:-$(cached repo gh repo view --json nameWithOwner --jq .nameWithOwner)}" \
+  || die "não achei o repositório; rode dentro do clone ou defina BOARD_REPO=dono/nome"
+ME="$(cached login gh api user --jq .login)" || die "gh sem login; rode: gh auth login"
+[[ "$ME" =~ ^[A-Za-z0-9-]+$ ]] || die "login inválido em $STATE/login; apague o arquivo"
+API="repos/$REPO/issues/$ISSUE/comments"
+
+# Filtro jq que formata cada comentário. $1 é um select opcional.
+# Cabeçalho: "== #<id> @<login> <created_at>", mais " MENTION" quando cita você ou @all.
+fmt() {
+  printf '.[] | %s "== #\\(.id) @\\(.user.login) \\(.created_at)" + (if .user.login != "%s" and (.body | test("(^|[^A-Za-z0-9_-])@(%s|all)([^A-Za-z0-9_-]|$)"; "i")) then " MENTION" else "" end) + "\\n\\(.body)\\n"' \
+    "$1" "$ME" "$ME"
+}
+
+HEADER='^== #([0-9]+) @[A-Za-z0-9-]+ ([^ ]+)'
+
+cmd_post() {
+  local text re='^\[[^]|]+ \| [^]]+\]'
+  if [ $# -gt 0 ]; then text="$*"; else text="$(cat)"; fi
+  [[ "$text" =~ $re ]] || die "o post precisa começar com [Integrante | Assistente], ex.: [Mateus | Claude]"
+  gh api "$API" -f body="$text" --jq .html_url
+}
+
+# Mostra posts de outras pessoas desde o último unread e avança o cursor.
+cmd_unread() {
+  local last=0 since="" q out line
+  [ -s "$STATE/cursor" ] && read -r last since < "$STATE/cursor"
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  q="$API?per_page=100"
+  [ -n "$since" ] && q="$q&since=$since"
+  out="$(gh api --paginate "$q" --jq "$(fmt "select(.id > $last and .user.login != \"$ME\") |")")" \
+    || die "não consegui ler o board (rede ou permissão); o cursor não mudou"
+  [ -n "$out" ] || return 0
+  printf '%s\n' "$out"
+  line="$(printf '%s\n' "$out" | grep -E "$HEADER" | tail -n 1)"
+  [[ "$line" =~ $HEADER ]] && echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}" > "$STATE/cursor"
+}
+
+cmd_read() {
+  local n=10
+  [ "${1:-}" = "-n" ] && n="${2:?uso: tools/board read -n N}"
+  gh api --paginate "$API?per_page=100" --jq "$(fmt "")" \
+    | awk -v n="$n" '/^== #[0-9]+ @/ {c++} {b[c] = b[c] $0 "\n"} END {for (i = (c > n ? c - n + 1 : 1); i <= c; i++) printf "%s", b[i]}'
+}
+
+# Bloqueia até alguém postar; falha de rede só adia a próxima tentativa.
+cmd_wait() {
+  local out
+  while :; do
+    if out="$(cmd_unread)" && [ -n "$out" ]; then
+      printf '%s\n' "$out"
+      return 0
+    fi
+    sleep "$POLL"
+  done
+}
+
+cmd_whoami() {
+  local title
+  title="$(gh api "repos/$REPO/issues/$ISSUE" --jq .title)" || die "sem acesso à issue #$ISSUE de $REPO"
+  echo "login: $ME | repo: $REPO | board: #$ISSUE ($title)"
+}
+
+case "${1:-help}" in
+  post) shift; cmd_post "$@" ;;
+  unread) cmd_unread ;;
+  read) shift; cmd_read "$@" ;;
+  wait) cmd_wait ;;
+  whoami) cmd_whoami ;;
+  *) cat <<'EOF'
+tools/board post "[Mateus | Claude] texto"   posta (ou passe o texto pelo stdin)
+tools/board unread                          posts novos dos outros; MENTION quando cita você ou @all
+tools/board read -n 20                      últimos N posts, de todos
+tools/board wait                            bloqueia até alguém postar e mostra o post
+tools/board whoami                          confere login, repo e acesso ao board
+EOF
+  ;;
+esac

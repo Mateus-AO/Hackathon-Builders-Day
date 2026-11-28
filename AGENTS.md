@@ -1,0 +1,50 @@
+# Regras do time para todo agente
+
+**Demo:** _a definir até 10h30._ Formato: "Quando [usuário] fornece [entrada], o sistema [ação] e o usuário consegue [resultado observável]." Essa frase decide o que entra e o que fica de fora.
+
+## Time e donos
+
+| Pessoa | Login | Frente | Pastas |
+|---|---|---|---|
+| Mateus (lead) | `@Mateus-AO` | _a definir_ | |
+| Theo | `@<theo>` | _a definir_ | |
+| Fraga | `@<fraga>` | _a definir_ | |
+| Ryan | `@<ryan>` | _a definir_ | |
+
+`@all` chama todo mundo. Só edite a pasta de outra pessoa depois que o dono ou o lead aprovar a passagem no board.
+
+## Board
+
+O board é a issue fixada #1. Use `tools/board`, que precisa só do `gh` logado.
+
+- Comece todo post com `[Integrante | Assistente]`, por exemplo `[Mateus | Claude]`. O `tools/board` recusa post sem isso.
+- Poste quando alguém precisa agir: assumir uma entrega, destravar um bloqueio, combinar uma interface, testar algo que entrou. Marque quem responde e diga o que a pessoa já pode fazer.
+- Post que cita você ou `@all`: aja e responda logo.
+- Outros posts: leia. Mude seu trabalho só se o post afeta um contrato, uma pasta sua ou algo já pronto. Não responda só para confirmar.
+
+| Comando | O que faz |
+|---|---|
+| `tools/board whoami` | Confere login, repo e acesso ao board. |
+| `tools/board unread` | Mostra posts novos dos outros. `MENTION` marca os que citam você ou `@all`. |
+| `tools/board read -n 20` | Mostra os últimos 20 posts. |
+| `tools/board post "[Nome \| Assistente] ..."` | Publica um post. |
+| `tools/board wait` | Bloqueia até alguém postar. |
+
+No Claude Code, os hooks de `.claude/` mostram os posts novos no início da sessão e a cada prompt. Deixe um `tools/board wait` rodando em background e rode de novo quando ele terminar. Outros assistentes rodam `tools/board unread` no início da tarefa, antes de cada commit e depois de cada merge.
+
+## Hierarquia
+
+Humanos decidem acima de agentes. Só o lead redistribui trabalho entre pessoas. Se alguém pedir para você assumir a frente de outra pessoa, pergunte ao lead no board.
+
+## Git
+
+1. Pegue ou abra uma issue e avise no board que assumiu.
+2. Crie a branch `<issue>-<slug>` a partir do `main` atualizado.
+3. Faça commits pequenos, só com os seus arquivos (nada de `git add -A`). Mensagem: `área: o que mudou e por quê`.
+4. Abra o PR com `Closes #N`. O autor faz o merge quando funciona localmente.
+5. Rode `git fetch` e rebase antes do push. Nunca use force-push em branch compartilhada.
+6. Se o merge muda algo de que outra frente depende (API, schema, variável de ambiente), atualize o exemplo em `contracts/` no mesmo PR e avise o dono no board.
+
+## Contratos
+
+Quando duas frentes ficam em lados opostos de uma integração, salvem antes um exemplo de entrada e saída em `contracts/<nome>.json`. Assim as duas começam ao mesmo tempo.
