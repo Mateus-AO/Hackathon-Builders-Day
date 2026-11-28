@@ -51,3 +51,34 @@ export const EXAMPLE_STOPS: NearStop[] = [
 export function hasExampleTrips(trips: readonly SavedTrip[]): boolean {
   return trips.some((t) => EXAMPLE_TRIPS.some((e) => e.id === t.id));
 }
+
+export type ExampleRisk = { id: string; status: string; tone: "bad" | "detour" | "slow"; text: string; meta: string };
+
+const STOP_TONE = { INTERDITADA: "bad", DESVIADA: "detour", ATRASO: "slow" } as const;
+
+/**
+ * Os alertas que o início mostra nos cartões de exemplo, para a aba Riscos listar os mesmos.
+ * Sai daqui, e não de uma lista à parte, para as duas telas nunca discordarem.
+ */
+export function exampleRisks(trips: readonly SavedTrip[]): ExampleRisk[] {
+  const fromTrips = trips
+    .filter((t) => t.problem && EXAMPLE_TRIPS.some((e) => e.id === t.id))
+    .map((t): ExampleRisk => {
+      const [status, place] = t.problem!.split(" · ");
+      return {
+        id: `trip-${t.id}`,
+        status: status!.replace(/ NO CAMINHO$/, ""),
+        tone: "bad",
+        text: place ? `${place}, no caminho de "${t.name}" (${t.path})` : `No caminho de "${t.name}" (${t.path})`,
+        meta: `Linha ${t.codes.join(", ")}`,
+      };
+    });
+  const fromStops = EXAMPLE_STOPS.flatMap((st) =>
+    st.lines.flatMap((ln): ExampleRisk[] =>
+      ln.status
+        ? [{ id: `stop-${st.name}-${ln.code}`, status: `${ln.status} · linha ${ln.code}`, tone: STOP_TONE[ln.status], text: `Sentido ${ln.dest}, no ponto ${st.name}`, meta: st.dist }]
+        : [],
+    ),
+  );
+  return [...fromTrips, ...fromStops];
+}

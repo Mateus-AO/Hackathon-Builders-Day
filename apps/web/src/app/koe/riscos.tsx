@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { Closure } from "@/domain/types";
+import { exampleRisks, type ExampleRisk, type SavedTrip } from "./examples";
+import { Simulado } from "./ui";
 
 type Alert = { eventId: string; line: string; kind: string; text: string; publishedAt: string };
 type Data = { alerts: Alert[]; closures: Closure[] } | "loading" | "error";
@@ -15,14 +17,24 @@ const KIND_LABEL: Record<string, string> = {
   interdicao: "INTERDITADA",
 };
 
+const TONE: Record<ExampleRisk["tone"], { ink: string; dot: string }> = {
+  bad: { ink: "var(--koe-ink-bad)", dot: "#e5432d" },
+  detour: { ink: "var(--koe-ink-detour)", dot: "#b4237a" },
+  slow: { ink: "var(--koe-ink-slow)", dot: "#d9a400" },
+};
+
 function time(iso?: string) {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 }
 
-/** Avisos aprovados pelo Gestor Público e interdições ativas: dados reais da API. */
-export function Riscos() {
+/**
+ * Avisos aprovados pelo Gestor Público e interdições ativas: dados reais da API.
+ * Os alertas dos cartões de exemplo do início entram à parte, marcados como Simulado.
+ */
+export function Riscos({ trips }: { trips: readonly SavedTrip[] }) {
   const [data, setData] = useState<Data>("loading");
+  const examples = exampleRisks(trips);
 
   async function load() {
     setData("loading");
@@ -97,6 +109,25 @@ export function Riscos() {
               ))}
             </section>
           </>
+        )}
+        {examples.length > 0 && (
+          <section className="koe-section">
+            <div className="koe-section-head">
+              <h2>Exemplos do início</h2>
+              <span className="koe-count">{examples.length}</span>
+            </div>
+            <Simulado>Os mesmos alertas fixos dos cartões de exemplo do início. Não vêm da Prefeitura.</Simulado>
+            {examples.map((r) => (
+              <article key={r.id} className="koe-risk">
+                <span className="koe-status" style={{ color: TONE[r.tone].ink }}>
+                  <span className="koe-dot" style={{ background: TONE[r.tone].dot }} aria-hidden="true" />
+                  {r.status}
+                </span>
+                <span className="koe-risk-text">{r.text}</span>
+                <span className="koe-risk-meta">{r.meta}</span>
+              </article>
+            ))}
+          </section>
         )}
       </main>
     </>
