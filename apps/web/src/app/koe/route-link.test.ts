@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapLink } from "@/lib/channels/whatsapp/format";
+import { GET } from "../r/[...code]/route";
 import { parseRouteLink } from "./route-link";
 
 describe("parseRouteLink", () => {
@@ -9,7 +10,9 @@ describe("parseRouteLink", () => {
       destination: { name: "Maracanã", location: { lat: -22.9121, lng: -43.2302 } },
       departAt: "2026-11-28T15:00:00-03:00",
     });
-    const parsed = parseRouteLink(new URL(url).search);
+    // O bot manda o link curto (`/r/...`), que redireciona para o deep link lido aqui.
+    const location = GET(new Request(url)).headers.get("location")!;
+    const parsed = parseRouteLink(new URL(location).search);
     expect(parsed).toEqual({
       origin: { name: "Copacabana", location: { lat: -22.9711, lng: -43.1822 } },
       destination: { name: "Maracanã", location: { lat: -22.9121, lng: -43.2302 } },

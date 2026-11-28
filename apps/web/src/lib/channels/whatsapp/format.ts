@@ -1,5 +1,6 @@
 import type { ChoiceKey, RouteChoice } from "./choices";
 import type { ChatResponse, LatLng, RankCategory, RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
+import { shortRoutePath } from "@/lib/short-link";
 
 const CATEGORY_LABEL: Record<RankCategory, { icon: string; label: string }> = {
   fastest: { icon: "⚡", label: "mais rápida" },
@@ -88,8 +89,10 @@ function bestOverall(groups: readonly RouteGroup[]): RouteGroup {
 
 const coord = (p: LatLng) => `${p.lat},${p.lng}`;
 
-/** Link para o mapa interativo do app web com a mesma busca. */
+/** Link para o mapa interativo do app web com a mesma busca: o curto (`/r/...`) quando cabe. */
 export function mapLink(appUrl: string, request: RouteRequest): string {
+  const short = shortRoutePath(request);
+  if (short) return `${appUrl}${short}`;
   const params = new URLSearchParams({ from: coord(request.origin.location), to: coord(request.destination.location) });
   if (request.origin.name) params.set("fromName", request.origin.name);
   if (request.destination.name) params.set("toName", request.destination.name);
