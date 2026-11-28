@@ -57,4 +57,8 @@ Quando duas frentes ficam em lados opostos de uma integração, salvem antes um 
 
 As skills do Matt Pocock e do pstack estão versionadas no repo: Claude Code em `.claude/skills/`, Codex e Antigravity em `.agents/skills/`, Grok em `.grok/skills/`. Origem e licença estão nos arquivos `THIRD_PARTY-*.md` de cada pasta. `tdd` e `teach` são as do pstack; as do Matt Pocock se chamam `mp-tdd` e `mp-teach`.
 
-Uma vez por máquina, rode `/setup-matt-pocock-skills` e, no Claude Code, `/pstack:setup-pstack` (este depende do plugin pstack instalado; com a cópia do repo, o comando é `/setup-pstack`).
+`/setup-matt-pocock-skills` configura o repositório, não a máquina: escreve `AGENTS.md`/`CLAUDE.md`, grava `docs/agents/*.md` e cria labels no GitHub. Uma pessoa roda uma vez no repo e commita o resultado; os outros não rodam de novo.
+
+O setup do pstack é por máquina e só no Claude Code: `/pstack:setup-pstack`.
+
+`poteto-mode` depende do agente `pstack:poteto-agent`, que não foi copiado para o repo.
