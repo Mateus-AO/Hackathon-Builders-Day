@@ -46,3 +46,8 @@ export const EXAMPLE_STOPS: NearStop[] = [
     { code: "584", dest: "Leblon", eta: "12" },
   ] },
 ];
+
+/** Rotas de exemplo têm tempo e alerta fixos: a tela precisa marcar como Simulado. */
+export function hasExampleTrips(trips: readonly SavedTrip[]): boolean {
+  return trips.some((t) => EXAMPLE_TRIPS.some((e) => e.id === t.id));
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { KoeLogo } from "./logo";
 
@@ -38,17 +39,20 @@ const NAV: { id: Tab; label: string; icon: ReactNode }[] = [
   },
 ];
 
-export function BottomNav({ tab, onTab, hiddenOnPhone }: { tab: Tab; onTab: (t: Tab) => void; hiddenOnPhone: boolean }) {
+/** Cada aba é uma página. `/rotas` é a busca; as rotas salvas ficam em `/minhas-rotas`. */
+export const TAB_HREF: Record<Tab, string> = { inicio: "/", rotas: "/minhas-rotas", riscos: "/riscos", ajustes: "/ajustes" };
+
+export function BottomNav({ tab, hiddenOnPhone }: { tab: Tab | null; hiddenOnPhone: boolean }) {
   return (
     <nav aria-label="Navegação" className={`koe-nav ${hiddenOnPhone ? "phone-hidden" : ""}`}>
       <span className="koe-nav-logo">
         <KoeLogo color="var(--koe-logo)" height={40} />
       </span>
       {NAV.map((n) => (
-        <button key={n.id} type="button" aria-current={tab === n.id && !hiddenOnPhone ? "page" : undefined} onClick={() => onTab(n.id)}>
+        <Link key={n.id} href={TAB_HREF[n.id]} aria-current={tab === n.id ? "page" : undefined}>
           <Icon size={24}>{n.icon}</Icon>
           {n.label}
-        </button>
+        </Link>
       ))}
     </nav>
   );

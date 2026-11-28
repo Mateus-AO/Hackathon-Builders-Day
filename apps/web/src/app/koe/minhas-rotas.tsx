@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { SavedTrip } from "./examples";
-import { Close, CodeBadge, Icon, TRIP_ICONS } from "./ui";
+import { hasExampleTrips, type SavedTrip } from "./examples";
+import { Close, CodeBadge, Icon, Simulado, TRIP_ICONS } from "./ui";
 
 const PRESETS = ["Ir pra academia", "Casa da família", "Ir pro curso"];
 
@@ -32,6 +32,7 @@ export function MinhasRotas({
         </p>
       </header>
       <main className="koe-main">
+        {hasExampleTrips(trips) && <Simulado>Rotas de exemplo: tempos e alertas destes cartões são fixos, não ao vivo. Ao abrir, a busca é real.</Simulado>}
         <ul className="koe-cards">
           {trips.map((t, i) => (
             <li key={t.id} className={`koe-trip-card ${t.problem ? "bad" : ""} ${t.id === fresh ? "flash" : ""}`} style={{ animationDelay: `${40 + i * 60}ms` }}>

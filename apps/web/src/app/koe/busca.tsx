@@ -10,7 +10,8 @@ import { stepLabel } from "./use-progress";
 
 const SUGGESTIONS = ["Quero ir pra Lapa saindo de Botafogo", "Do Maracanã até Copacabana", "Da Central pro Santos Dumont"];
 
-export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void; onOpen: (route: RankedRoute) => void }) {
+/** `onAsk` leva o pedido para a URL (`/rotas?q=`); o GPS de origem responde direto na conversa. */
+export function Busca({ chat, onAsk, onBack, onOpen }: { chat: Chat; onAsk: (text: string) => void; onBack: () => void; onOpen: (route: RankedRoute) => void }) {
   const { busy, progress, gps, turns, answer, send, askGps } = chat;
   const [text, setText] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -48,9 +49,10 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
           className="koe-search"
           onSubmit={(e) => {
             e.preventDefault();
-            const t = text;
+            const t = text.trim();
+            if (!t) return;
             setText("");
-            void send(t);
+            onAsk(t);
           }}
         >
           <label htmlFor="koe-q" className="koe-sr">
@@ -78,7 +80,7 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
             <p>Escreva do seu jeito, com origem e destino. O koé procura ônibus, metrô e VLT e desvia de interdições.</p>
             <div className="koe-chips">
               {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" className="koe-chip" onClick={() => void send(s)}>
+                <button key={s} type="button" className="koe-chip" onClick={() => onAsk(s)}>
                   {s}
                 </button>
               ))}
