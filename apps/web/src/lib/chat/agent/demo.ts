@@ -4,7 +4,7 @@ import type { AgentProvider, ExplainInput, ExtractInput } from "./types";
 
 const CONNECTOR = String.raw`(?:pra|para|pro|até|ate|ao|à|a|na|no)`;
 const FROM_TO = new RegExp(String.raw`\b(?:de|da|do|desde|saindo d[eoa])\s+(.+?)\s+${CONNECTOR}\s+(.+)$`, "i");
-const TO_FROM = new RegExp(String.raw`\b(?:chego em|chegar em|${CONNECTOR})\s+(.+?)\s+(?:saindo d[eoa]|partindo d[eoa]|de|da|do)\s+(.+)$`, "i");
+const TO_FROM = new RegExp(String.raw`\b(?:chego em|chegar em|${CONNECTOR})\s+(.+?)\s+(?:saindo d[eoa]|partindo d[eoa])\s+(.+)$`, "i");
 const ORIGIN_ONLY = /\b(?:saio|sair|saindo|parto|partindo|estou|tô|to|t[oô] aqui)\s+(?:de|da|do|em|no|na)\s+(.+)$/i;
 const DESTINATION_ONLY = new RegExp(String.raw`\b(?:ir|vou|chegar|levar|ir até|ir ate|como chego)?\s*${CONNECTOR}\s+(.+)$`, "i");
 

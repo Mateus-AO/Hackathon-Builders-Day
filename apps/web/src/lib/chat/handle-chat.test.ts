@@ -62,6 +62,18 @@ describe("handleChatMessage", () => {
     expect(response.request?.destination.name).toBe(destination);
   });
 
+  it.each([
+    ["quero ir pra Ilha do Governador saindo da Tijuca", "Tijuca", "Ilha do Governador"],
+    ["quero ir pra Barra da Tijuca saindo do Centro", "Centro", "Barra da Tijuca"],
+    ["quero ir pro Recreio dos Bandeirantes saindo da Tijuca", "Tijuca", "Recreio"],
+    ["quero ir pro Centro saindo do Recreio dos Bandeirantes", "Recreio", "Centro"],
+  ])("keeps 'do/da/dos' inside place names in '%s'", async (text, origin, destination) => {
+    const response = await handleChatMessage(msg(text), deps());
+    expect(response.status).toBe("routes");
+    expect(response.request?.origin.name).toBe(origin);
+    expect(response.request?.destination.name).toBe(destination);
+  });
+
   it("asks for the origin and remembers the destination for the next message", async () => {
     const d = deps();
     const first = await handleChatMessage(msg("quero ir pra Lapa"), d);
