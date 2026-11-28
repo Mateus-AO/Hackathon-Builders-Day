@@ -222,7 +222,7 @@ describe("WhatsApp webhook", () => {
     expect(text).toContain("• Menor tarifa estimada (R$ 5,00)");
     expect(text).toContain("🚧 Desviei de 1 trecho bloqueado (Simulado: obra na Praça da Bandeira).");
     expect(text).toContain("⚠️ Simulado: bloqueios e riscos");
-    expect(text).toContain(`${APP_URL}/?from=-22.9649,-43.1786&to=-22.9121,-43.2302&fromName=Copacabana&toName=Maracan%C3%A3`);
+    expect(text).toMatch(/Mapa: https:\/\/app\.test\/r\/[0-9a-z]{12}\/Copacabana\/Maracan%C3%A3(\n|$)/);
     expect(text).toContain("Ver outra opção: responda 1, 2, 3 ou 4.");
     expect(text).not.toContain("Metrô L1/L4");
   });
@@ -978,7 +978,7 @@ describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => 
     expect(res.body.chat?.status).toBe("routes");
     expect(res.body.replies![0]!).toContain("🚦 *Tijuca → Lapa*");
     const picked = await handleWhatsAppWebhook(wahaEvent({ body: "1" }), noHeaders, deps({ chat, choices }));
-    expect(picked.body.replies![0]!).toContain("fromName=Tijuca&toName=Lapa");
+    expect(picked.body.replies![0]!).toMatch(/\/r\/[0-9a-z]{12}\/Tijuca\/Lapa(\n|$)/);
   });
 
   it("uses a location pin sent after the destination as the origin", async () => {
