@@ -1,10 +1,13 @@
 import type { RankCategory, RankedRoute } from "@/domain/types";
+import { lookupPlace } from "../places";
 import type { Extraction, PlaceMention } from "../schema";
 import type { AgentProvider, ExplainInput, ExtractInput } from "./types";
 
 const CONNECTOR = String.raw`(?:pra|para|pro|até|ate|ao|à|a|na|no)`;
 const FROM_TO = new RegExp(String.raw`\b(?:de|da|do|desde|saindo d[eoa])\s+(.+?)\s+${CONNECTOR}\s+(.+)$`, "i");
 const TO_FROM = new RegExp(String.raw`\b(?:chego em|chegar em|${CONNECTOR})\s+(.+?)\s+(?:saindo d[eoa]|partindo d[eoa])\s+(.+)$`, "i");
+// "pra X do Y" sem "saindo": só divide se "X do Y" inteiro não for um lugar do catálogo (Ilha do Governador).
+const TO_FROM_BARE = new RegExp(String.raw`\b(?:chego em|chegar em|${CONNECTOR})\s+((.+?)\s+(?:de|da|do)\s+(.+))$`, "i");
 const ORIGIN_ONLY = /\b(?:saio|sair|saindo|parto|partindo|estou|tô|to|t[oô] aqui)\s+(?:de|da|do|em|no|na)\s+(.+)$/i;
 const DESTINATION_ONLY = new RegExp(String.raw`\b(?:ir|vou|chegar|levar|ir até|ir ate|como chego)?\s*${CONNECTOR}\s+(.+)$`, "i");
 
@@ -31,6 +34,9 @@ export function extractByRules({ text, awaiting }: ExtractInput): Extraction {
   if (fromTo) return { origin: mention(fromTo[1]), destination: mention(fromTo[2]), preferences };
   const toFrom = TO_FROM.exec(clean);
   if (toFrom) return { origin: mention(toFrom[2]), destination: mention(toFrom[1]), preferences };
+  const bare = TO_FROM_BARE.exec(clean);
+  const whole = mention(bare?.[1]);
+  if (bare && !(whole && lookupPlace(whole.name))) return { origin: mention(bare[3]), destination: mention(bare[2]), preferences };
   const originOnly = ORIGIN_ONLY.exec(clean);
   if (originOnly) return { origin: mention(originOnly[1]), destination: null, preferences };
   const destinationOnly = DESTINATION_ONLY.exec(clean);

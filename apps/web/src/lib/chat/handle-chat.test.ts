@@ -67,6 +67,7 @@ describe("handleChatMessage", () => {
     ["quero ir pra Barra da Tijuca saindo do Centro", "Centro", "Barra da Tijuca"],
     ["quero ir pro Recreio dos Bandeirantes saindo da Tijuca", "Tijuca", "Recreio"],
     ["quero ir pro Centro saindo do Recreio dos Bandeirantes", "Recreio", "Centro"],
+    ["quero ir pro Centro de Copacabana", "Copacabana", "Centro"],
   ])("keeps 'do/da/dos' inside place names in '%s'", async (text, origin, destination) => {
     const response = await handleChatMessage(msg(text), deps());
     expect(response.status).toBe("routes");
