@@ -52,3 +52,9 @@ Humanos decidem acima de agentes. Só o lead redistribui trabalho entre pessoas.
 ## Contratos
 
 Quando duas frentes ficam em lados opostos de uma integração, salvem antes um exemplo de entrada e saída em `contracts/<nome>.json`. Assim as duas começam ao mesmo tempo.
+
+## Skills dos agentes
+
+As skills do Matt Pocock e do pstack estão versionadas no repo: Claude Code em `.claude/skills/`, Codex e Antigravity em `.agents/skills/`, Grok em `.grok/skills/`. Origem e licença estão nos arquivos `THIRD_PARTY-*.md` de cada pasta. `tdd` e `teach` ficaram de fora porque existem nas duas coleções.
+
+Uma vez por máquina, rode `/setup-matt-pocock-skills` e, no Claude Code, `/pstack:setup-pstack` (este depende do plugin pstack instalado; com a cópia do repo, o comando é `/setup-pstack`).
