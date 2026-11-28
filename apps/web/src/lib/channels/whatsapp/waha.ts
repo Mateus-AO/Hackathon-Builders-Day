@@ -9,12 +9,92 @@ export type WahaConfig = {
   fetch?: typeof globalThis.fetch;
 };
 
+export type DownloadedMedia = { bytes: Uint8Array; mediaType: string };
+
 export type WahaClient = {
   sendText(chatId: string, text: string): Promise<void>;
   react(messageId: string, reaction: string): Promise<void>;
+  downloadMedia(mediaUrl: string, maxBytes?: number, fallbackMediaType?: string): Promise<DownloadedMedia>;
 };
 
 const SEND_TIMEOUT_MS = 8000;
+export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const DEFAULT_AUDIO_MEDIA_TYPE = "audio/ogg";
+const ALLOWED_MEDIA_PATH_PREFIX = "/api/files/";
+
+function normalizeAudioMediaType(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const base = raw.split(";", 1)[0]?.trim().toLowerCase();
+  return base && base.startsWith("audio/") && base.length > "audio/".length ? base : undefined;
+}
+
+function resolveMediaUrl(mediaUrl: string, baseUrl: string): string {
+  const parsed = new URL(mediaUrl, baseUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("WAHA media protocolo inválido");
+  }
+  if (!parsed.pathname.startsWith(ALLOWED_MEDIA_PATH_PREFIX) || parsed.pathname === ALLOWED_MEDIA_PATH_PREFIX) {
+    throw new Error("WAHA media caminho não permitido");
+  }
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(parsed.pathname);
+  } catch {
+    throw new Error("WAHA media caminho inválido");
+  }
+  if (/(^|\/)\.\.(\/|$)/.test(decodedPath) || decodedPath.includes("\\")) {
+    throw new Error("WAHA media caminho não permitido");
+  }
+  return `${baseUrl}${parsed.pathname}${parsed.search}`;
+}
+
+async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await res.body?.cancel();
+      throw new Error(`WAHA media excede ${maxBytes} bytes`);
+    }
+  }
+  if (!res.body) {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(`WAHA media excede ${maxBytes} bytes`);
+    }
+    if (bytes.byteLength === 0) {
+      throw new Error("WAHA media vazio");
+    }
+    return bytes;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`WAHA media excede ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) {
+    throw new Error("WAHA media vazio");
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
 
 export function createWahaClient(config: WahaConfig): WahaClient {
   const doFetch = config.fetch ?? globalThis.fetch;
@@ -42,6 +122,25 @@ export function createWahaClient(config: WahaConfig): WahaClient {
         throw new Error(`WAHA reaction ${res.status}: ${(await res.text()).slice(0, 200)}`);
       }
     },
+    async downloadMedia(mediaUrl, maxBytes = MAX_MEDIA_BYTES, fallbackMediaType = DEFAULT_AUDIO_MEDIA_TYPE) {
+      const targetUrl = resolveMediaUrl(mediaUrl, config.baseUrl);
+      const res = await doFetch(targetUrl, {
+        method: "GET",
+        headers: { "X-Api-Key": config.apiKey },
+        redirect: "error",
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        throw new Error(`WAHA media ${res.status}`);
+      }
+      const bytes = await readBoundedBytes(res, maxBytes);
+      const mediaType =
+        normalizeAudioMediaType(res.headers.get("content-type")) ??
+        normalizeAudioMediaType(fallbackMediaType) ??
+        DEFAULT_AUDIO_MEDIA_TYPE;
+      return { bytes, mediaType };
+    },
   };
 }
 
@@ -53,13 +152,19 @@ export function wahaConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WahaCon
   return { baseUrl, apiKey, session: env.WAHA_SESSION?.trim() || "default" };
 }
 
+export type IncomingAudio = { url?: string; mediaType: string };
+
+export type IncomingContent =
+  | { kind: "text"; text: string }
+  | { kind: "location"; location: LatLng }
+  | { kind: "audio"; audio: IncomingAudio }
+  | { kind: "unsupported" };
+
 /** Mensagem recebida de uma pessoa (não de grupo, canal ou do próprio bot). */
 export type IncomingWhatsAppMessage = {
   messageId: string;
   chatId: string;
-  text?: string;
-  location?: LatLng;
-  hasMedia: boolean;
+  content: IncomingContent;
 };
 
 export type ParsedWahaEvent =
@@ -85,6 +190,36 @@ function readLocation(payload: Record<string, unknown>): LatLng | undefined {
   return lat !== undefined && lng !== undefined ? { lat, lng } : undefined;
 }
 
+function readAudio(payload: Record<string, unknown>): IncomingAudio | undefined {
+  if (payload.hasMedia !== true) return undefined;
+  const media = asRecord(payload.media);
+  const rawMimetype = typeof media?.mimetype === "string" && media.mimetype.trim() ? media.mimetype : undefined;
+  const data = asRecord(payload._data);
+  const rawType = typeof data?.type === "string" ? data.type.trim().toLowerCase() : undefined;
+
+  let mediaType: string | undefined;
+  if (rawMimetype) {
+    mediaType = normalizeAudioMediaType(rawMimetype);
+  } else if (rawType === "ptt" || rawType === "audio") {
+    mediaType = DEFAULT_AUDIO_MEDIA_TYPE;
+  }
+  if (!mediaType) return undefined;
+
+  const url = typeof media?.url === "string" && media.url.trim() ? media.url.trim() : undefined;
+  return url ? { url, mediaType } : { mediaType };
+}
+
+function readContent(payload: Record<string, unknown>): IncomingContent {
+  const location = readLocation(payload);
+  if (location) return { kind: "location", location };
+  // Num pin de localização, o `body` do WAHA (engine WEBJS) é a miniatura do mapa em base64, não texto.
+  const text = typeof payload.body === "string" && payload.body.trim() ? payload.body.trim() : undefined;
+  if (text) return { kind: "text", text };
+  const audio = readAudio(payload);
+  if (audio) return { kind: "audio", audio };
+  return { kind: "unsupported" };
+}
+
 /** Converte o corpo do webhook do WAHA; `undefined` se não tiver o formato de um evento. */
 export function parseWahaEvent(body: unknown): ParsedWahaEvent | undefined {
   const event = asRecord(body);
@@ -96,17 +231,12 @@ export function parseWahaEvent(body: unknown): ParsedWahaEvent | undefined {
   if (payload.fromMe === true) return { kind: "ignored", reason: "mensagem do próprio bot" };
   if (NON_PERSON_CHAT.test(payload.from)) return { kind: "ignored", reason: "grupo, canal ou status" };
 
-  const location = readLocation(payload);
-  // Num pin de localização, o `body` do WAHA (engine WEBJS) é a miniatura do mapa em base64, não texto.
-  const text = !location && typeof payload.body === "string" && payload.body.trim() ? payload.body.trim() : undefined;
   return {
     kind: "message",
     message: {
       messageId: payload.id,
       chatId: payload.from,
-      text,
-      location,
-      hasMedia: payload.hasMedia === true,
+      content: readContent(payload),
     },
   };
 }
