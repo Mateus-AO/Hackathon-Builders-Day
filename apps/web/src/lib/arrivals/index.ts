@@ -25,12 +25,3 @@ export function createArrivalLookup(data: ArrivalsSnapshot): ArrivalLookup {
 
 export const lookupArrivals: ArrivalLookup = createArrivalLookup(ARRIVALS_SNAPSHOT);
 
-/** Todas as linhas com previsão na parada, da chegada mais próxima para a mais distante. */
-export function arrivalsAtStop(
-  stopId: string,
-  data: ArrivalsSnapshot = ARRIVALS_SNAPSHOT,
-): { line: string; seconds: readonly number[] }[] {
-  return Object.entries(data.stops[stopId] ?? {})
-    .map(([line, seconds]) => ({ line, seconds }))
-    .sort((a, b) => a.seconds[0]! - b.seconds[0]!);
-}

@@ -1,6 +1,7 @@
 import type { AgentSource, ChatRequest, ChatResponse, ChatStatus, Place, RouteRequest } from "@/domain/types";
 import { planRoutesDetailed, type RoutingResult } from "@/lib/routing";
 import { AgentChain, type ChainLink } from "./agent/chain";
+import { answerArrivalQuestion, parseArrivalQuestion } from "./arrivals";
 import { getDefaultGeocoder, type PlaceGeocoder } from "./geocode";
 import { isInRio, lookupPlace } from "./places";
 import { toPlainText, type Draft, type PlaceMention } from "./schema";
@@ -67,6 +68,24 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
     ...extra,
   });
   const key = `${input.channel}:${input.userId}`;
+
+  // "Quando chega o 006 no ponto X?": previsão do modelo de chegada, sem passar pelo agente.
+  const arrivalQuestion = parseArrivalQuestion(input.text);
+  if (arrivalQuestion) {
+    const here = input.location && isInRio(input.location) ? input.location : undefined;
+    let answer = answerArrivalQuestion(arrivalQuestion, { location: here });
+    if (!answer.found && arrivalQuestion.stop) {
+      const resolved = await resolve({ name: arrivalQuestion.stop, lat: null, lng: null }, geocodePlace, log);
+      if ("place" in resolved) {
+        answer = answerArrivalQuestion(arrivalQuestion, {
+          location: resolved.place.location,
+          placeName: resolved.place.name ?? arrivalQuestion.stop,
+        });
+      }
+    }
+    return reply("arrivals", answer.message, "demo");
+  }
+
   const draft: Draft = (await store.getDraft(key)) ?? {};
   const chain = new AgentChain(links, log);
 
