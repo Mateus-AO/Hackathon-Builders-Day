@@ -7,10 +7,11 @@ WhatsApp is promoted into the MVP as a first-class passenger `Channel` alongside
 ## Decision
 
 - **Gateway:** Self-hosted WAHA container forwarding incoming WhatsApp messages via webhook to the Next.js API (`/api/channels/whatsapp/webhook`) and sending replies via WAHA's REST API.
-- **Hosting & Reliability:** Target cloud-hosted WAHA (Railway / Fly.io / Render / team VPS) pointing to the deployed Next.js app (`https://hackathon-builders-day.vercel.app`), with local Docker + public tunnel as fallback if cloud provisioning takes too long. Always expose the webhook endpoint and a web-side test trigger/fallback so judges can verify the exact flow even if the WhatsApp session disconnects.
+- **Hosting & Reliability:** Target cloud-hosted WAHA (Railway / Fly.io / Render / team VPS) pointing to the deployed Next.js app (`https://hackathon-builders-day-delta.vercel.app`), with local Docker + public tunnel as fallback if cloud provisioning takes too long. Always expose the webhook endpoint and a web-side test trigger/fallback so judges can verify the exact flow even if the WhatsApp session disconnects.
 - **MVP Scope (P0):** Text-in → same AI Agent & Routing orchestrator as the web app (including missing-origin follow-up) → reply with the 3 ranked routes (fastest, cheapest, safest) + deep link to the interactive web map.
 - **P1 Bridge:** Push `Proactive Alert` messages via WAHA when a human operator approves a high-impact event in `Gestor Público` mode (Track 1 Level 3).
-- **Deferred (Stretch):** Audio voice-note transcription and rendered static map images inside WhatsApp.
+- **Done (#60):** Audio voice-note transcription (`apps/web/src/lib/channels/whatsapp/transcribe.ts`, called from `webhook.ts`).
+- **Deferred (Stretch):** Rendered static map images inside WhatsApp.
 
 ## Consequences
 

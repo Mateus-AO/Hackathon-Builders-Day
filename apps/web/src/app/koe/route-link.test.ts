@@ -4,7 +4,7 @@ import { parseRouteLink } from "./route-link";
 
 describe("parseRouteLink", () => {
   it("faz round-trip com o mapLink gerado pelo bot do WhatsApp", () => {
-    const url = mapLink("https://hackathon-builders-day.vercel.app", {
+    const url = mapLink("https://hackathon-builders-day-delta.vercel.app", {
       origin: { name: "Copacabana", location: { lat: -22.9711, lng: -43.1822 } },
       destination: { name: "Maracanã", location: { lat: -22.9121, lng: -43.2302 } },
       departAt: "2026-11-28T15:00:00-03:00",

@@ -1,4 +1,4 @@
-const DEFAULT_APP_URL = "https://hackathon-builders-day.vercel.app";
+const DEFAULT_APP_URL = "https://hackathon-builders-day-delta.vercel.app";
 
 /** Base dos links para o app web (`PUBLIC_APP_URL`), sem barra no fim. */
 export function appUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
