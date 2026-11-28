@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+dados/
+saida/
+.uv-cache/
+.pytest_cache/
