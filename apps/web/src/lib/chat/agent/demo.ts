@@ -17,6 +17,7 @@ const PREFERENCE_WORDS: readonly [RegExp, RankCategory][] = [
 function mention(raw: string | undefined): PlaceMention | null {
   const name = raw
     ?.replace(/[?!.,;]+$/g, "")
+    .replace(/^(?:chegar|ir)\s+(?:n[oa]|em|pr[oa]|para(?:\s+[oa])?|at[eé]|ao|à)\s+/i, "")
     .replace(/\b(por favor|agora|hoje|rapidinho)\b/gi, "")
     .trim();
   return name ? { name, lat: null, lng: null } : null;

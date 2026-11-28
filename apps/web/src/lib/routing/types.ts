@@ -7,6 +7,7 @@ import type {
   VehicleSegment,
   WalkSegment,
 } from "@/domain/types";
+import type { ArrivalLookup } from "@/lib/arrivals";
 
 export type CompactStopTuple = readonly [stopId: string, name: string, lat: number, lng: number];
 
@@ -90,4 +91,6 @@ export type RoutingOptions = {
   readonly maxAccessWalkMeters?: number;
   /** Maximum number of vehicle boardings allowed in a single route (default: 3, i.e. 2 transfers). */
   readonly maxBoardings?: number;
+  /** Previsões de chegada por parada e linha (padrão: snapshot do modelo do Theo). */
+  readonly arrivals?: ArrivalLookup;
 };

@@ -134,6 +134,7 @@ export function formatChatReply(response: ChatResponse, appUrl: string): string 
     case "not_found":
       return `${response.message}\n\n${NOT_FOUND_TIP}`;
     case "need_destination":
+    case "arrivals":
     case "unavailable":
     case "saved_routine":
       return response.message;
