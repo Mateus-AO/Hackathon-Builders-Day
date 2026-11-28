@@ -55,6 +55,6 @@ Quando duas frentes ficam em lados opostos de uma integração, salvem antes um 
 
 ## Skills dos agentes
 
-As skills do Matt Pocock e do pstack estão versionadas no repo: Claude Code em `.claude/skills/`, Codex e Antigravity em `.agents/skills/`, Grok em `.grok/skills/`. Origem e licença estão nos arquivos `THIRD_PARTY-*.md` de cada pasta. `tdd` e `teach` ficaram de fora porque existem nas duas coleções.
+As skills do Matt Pocock e do pstack estão versionadas no repo: Claude Code em `.claude/skills/`, Codex e Antigravity em `.agents/skills/`, Grok em `.grok/skills/`. Origem e licença estão nos arquivos `THIRD_PARTY-*.md` de cada pasta. `tdd` e `teach` são as do pstack; as do Matt Pocock se chamam `mp-tdd` e `mp-teach`.
 
 Uma vez por máquina, rode `/setup-matt-pocock-skills` e, no Claude Code, `/pstack:setup-pstack` (este depende do plugin pstack instalado; com a cópia do repo, o comando é `/setup-pstack`).

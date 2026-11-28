@@ -2,9 +2,9 @@
 
 Cópia da instalação local do plugin mattpocock-skills 1.3.1. Repositório oficial, só como referência: https://github.com/mattpocock/skills
 
-Skills: `ask-matt`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grill-me`, `grill-with-docs`, `grilling`, `handoff`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `prototype`, `research`, `retro`, `setup-matt-pocock-skills`, `to-questionnaire`, `to-spec`, `to-tickets`, `triage`, `wait-what`, `wayfinder`, `wizard`, `writing-for-agents`.
+Skills: `ask-matt`, `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grill-me`, `grill-with-docs`, `grilling`, `handoff`, `implement`, `implement-spec`, `improve-codebase-architecture`, `mp-tdd`, `mp-teach`, `pr`, `prototype`, `research`, `retro`, `setup-matt-pocock-skills`, `to-questionnaire`, `to-spec`, `to-tickets`, `triage`, `wait-what`, `wayfinder`, `wizard`, `writing-for-agents`.
 
-Ficaram de fora `tdd` e `teach`: o nome existe nas duas coleções.
+Renomeadas, porque o pstack usa os mesmos nomes: `tdd` virou `mp-tdd` e `teach` virou `mp-teach` (pasta, campo `name` e referências entre as skills do Matt Pocock).
 
 ## Licença
 
