@@ -4,6 +4,7 @@ import type { ChatRequest, ChatResponse, RankedRoute, RouteRequest, RouteSegment
 import { demoProvider } from "@/lib/chat/agent/demo";
 import { handleChatMessage } from "@/lib/chat/handle-chat";
 import { createMemoryChatStore } from "@/lib/chat/store";
+import { createMemoryRouteChoiceStore } from "./choices";
 import { createMemoryDeduper } from "./dedupe";
 import { AUDIO_FAILED, MEDIA_NOT_SUPPORTED, OPT_IN_CONFIRMED, OPT_OUT_CONFIRMED, SUBSCRIPTION_FAILED } from "./format";
 import { createMemorySubscriberStore } from "./subscribers";
@@ -175,14 +176,14 @@ function deps(overrides: Partial<WhatsAppDeps> = {}): WhatsAppDeps {
 }
 
 describe("WhatsApp webhook", () => {
-  it("answers a free-text route request with the 3 ranked routes through WAHA", async () => {
+  it("asks which kind of route the passenger wants before sending one", async () => {
     const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
 
     const res = await handleWhatsAppWebhook(
       wahaEvent({ body: "de Copacabana para o Maracanã" }),
       noHeaders,
-      deps({ chat, waha: waha.config }),
+      deps({ chat, waha: waha.config, choices: createMemoryRouteChoiceStore() }),
     );
 
     expect(res.status).toBe(200);
@@ -194,29 +195,63 @@ describe("WhatsApp webhook", () => {
     expect(call.body.session).toBe("default");
     expect(call.body.chatId).toBe("5521999999999@c.us");
 
-    const text = call.body.text;
-    expect(text).toContain("2 opções de Copacabana para Maracanã");
-    expect(text).toContain("Mais rápida e mais segura");
-    expect(text).toContain("Mais barata");
-    expect(text).toContain("38 min");
-    expect(text).toContain("R$ 7,50");
-    expect(text).toContain("R$ 5,00");
-    expect(text).toContain("Metrô L1/L4");
-    expect(text).toContain("Cardeal Arcoverde → Central");
-    expect(text).toContain("Ônibus 485");
-    expect(text).toContain("Evita trecho com alerta");
-    expect(text).toContain("Simulado: bloqueios e riscos");
-    expect(text).toContain("Desviei de 1 trecho bloqueado");
-    expect(text).toContain("obra na Praça da Bandeira");
-    expect(text).toContain(`${APP_URL}/?from=-22.9649,-43.1786&to=-22.9121,-43.2302&fromName=Copacabana&toName=Maracan%C3%A3`);
+    expect(call.body.text).toBe(
+      [
+        "🚦 *Copacabana → Maracanã*\nQue tipo de rota você prefere?",
+        "1️⃣ ⚡ Mais rápida · 38 min · R$ 7,50\n2️⃣ 💰 Mais barata · 63 min · R$ 5,00\n3️⃣ 🛡️ Mais segura · 38 min · R$ 7,50\n4️⃣ ⭐ Melhor no geral",
+        "Responda 1, 2, 3 ou 4.",
+      ].join("\n\n"),
+    );
     expect(res.body.chat).toEqual({ status: "routes", sources: { agent: "demo", signals: "stub" } });
   });
 
-  it("lists the metro route once even though it wins two categories", async () => {
+  it("sends only the chosen route, step by step, when the passenger answers the question", async () => {
+    const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
-    await handleWhatsAppWebhook(wahaEvent({ body: "copa maraca" }), noHeaders, deps({ waha: waha.config }));
-    const text = waha.sent[0]!.body.text;
-    expect(text.match(/Cardeal Arcoverde → Central/g)).toHaveLength(1);
+    const choices = createMemoryRouteChoiceStore();
+    await handleWhatsAppWebhook(wahaEvent({ body: "de Copacabana para o Maracanã" }), noHeaders, deps({ chat, waha: waha.config, choices }));
+
+    await handleWhatsAppWebhook(wahaEvent({ body: "2" }), noHeaders, deps({ chat, waha: waha.config, choices }));
+
+    expect(inputs).toHaveLength(1);
+    const text = waha.sent[1]!.body.text;
+    expect(text).toContain("💰 *Mais barata* · Copacabana → Maracanã");
+    expect(text).toContain("⏱️ 63 min   💵 R$ 5,00");
+    expect(text).toContain("*Passo a passo*\n1. 🚶 Caminhe 2 min até Belfort Roxo\n2. 🚌 *Ônibus 485*: Belfort Roxo → Praça Onze");
+    expect(text).toContain("4. 🚶 Caminhe 5 min até o destino");
+    expect(text).toContain("• Menor tarifa estimada (R$ 5,00)");
+    expect(text).toContain("🚧 Desviei de 1 trecho bloqueado (Simulado: obra na Praça da Bandeira).");
+    expect(text).toContain("⚠️ Simulado: bloqueios e riscos");
+    expect(text).toContain(`${APP_URL}/?from=-22.9649,-43.1786&to=-22.9121,-43.2302&fromName=Copacabana&toName=Maracan%C3%A3`);
+    expect(text).toContain("Ver outra opção: responda 1, 2, 3 ou 4.");
+    expect(text).not.toContain("Metrô L1/L4");
+  });
+
+  it.each([
+    ["mais segura", "🛡️ *Mais segura*", "_Também é a mais rápida._"],
+    ["4️⃣", "⭐ *Melhor no geral*", "_Também é a mais rápida e mais segura._"],
+    ["rápida", "⚡ *Mais rápida*", "1. 🚶 Caminhe 4 min até Cardeal Arcoverde\n2. 🚇 *Metrô L1/L4*: Cardeal Arcoverde → Central\n3. 🚇 *Metrô L2*: Central → Maracanã"],
+  ])("understands the answer %j", async (answer, title, detail) => {
+    const waha = fakeWaha();
+    const choices = createMemoryRouteChoiceStore();
+    await handleWhatsAppWebhook(wahaEvent({ body: "copa maraca" }), noHeaders, deps({ waha: waha.config, choices }));
+    await handleWhatsAppWebhook(wahaEvent({ body: answer }), noHeaders, deps({ waha: waha.config, choices }));
+    expect(waha.sent[1]!.body.text).toContain(title);
+    expect(waha.sent[1]!.body.text).toContain(detail);
+  });
+
+  it("treats a full sentence after the question as a new request", async () => {
+    const { chat, inputs } = fakeChat();
+    const choices = createMemoryRouteChoiceStore();
+    await handleWhatsAppWebhook(wahaEvent({ body: "copa maraca" }), noHeaders, deps({ chat, choices }));
+    await handleWhatsAppWebhook(wahaEvent({ body: "a mais barata pra Lapa" }), noHeaders, deps({ chat, choices }));
+    expect(inputs.map((i) => i.text)).toEqual(["copa maraca", "a mais barata pra Lapa"]);
+  });
+
+  it("skips the question when the passenger already said what they prefer", async () => {
+    const { chat } = fakeChat(() => ({ ...routesResponse, request: { ...request, preferences: ["cheapest"] } }));
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "a mais barata de copa pro maraca" }), noHeaders, deps({ chat }));
+    expect(res.body.replies?.[0]).toMatch(/^💰 \*Mais barata\*/);
   });
 
   it("omits the simulated notice when the signals are remote", async () => {
@@ -322,7 +357,7 @@ describe("WhatsApp webhook", () => {
     const res = await handleWhatsAppWebhook(wahaEvent({ body: "de Copacabana para o Maracanã" }), noHeaders, deps());
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ handled: true, sent: false, chatId: "5521999999999@c.us" });
-    expect(res.body.replies?.[0]).toContain("Mais barata");
+    expect(res.body.replies?.[0]).toContain("Mais barata · 63 min");
   });
 
   it("does not answer a passenger over the rate limit", async () => {
@@ -569,8 +604,11 @@ describe("WhatsApp webhook", () => {
         noHeaders,
         deps({ waha: waha.config, subscribers }),
       );
+      const choices = createMemoryRouteChoiceStore();
+      await handleWhatsAppWebhook(wahaEvent({ body: "copa maraca" }), noHeaders, deps({ waha: waha.config, subscribers, choices }));
+      await handleWhatsAppWebhook(wahaEvent({ body: "1" }), noHeaders, deps({ waha: waha.config, subscribers, choices }));
       expect(await subscribers.list()).toEqual([]);
-      expect(waha.sent[0]!.body.text).toContain("Mande *avisar* (ou *parar* para sair)");
+      expect(waha.sent.at(-1)!.body.text).toContain("Alertas de interdição: mande *avisar*.");
     });
 
     it.each(["pode me avisar quando chegar na Lapa?", "quero parar no Maracanã saindo de Copacabana"])(
@@ -657,7 +695,7 @@ describe("WhatsApp webhook", () => {
       expect(replyText).toMatch(
         /^🎙️ Entendi: "de Copacabana para o Maracanã"\n_Áudio transcrito por serviço externo\._\n\n/,
       );
-      expect(replyText).toContain("2 opções de Copacabana para Maracanã");
+      expect(replyText).toContain("🚦 *Copacabana → Maracanã*");
     });
 
     it("detects voice notes via _data.type when mimetype is absent and preserves payload audio mediaType over octet-stream", async () => {
@@ -935,11 +973,12 @@ describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => 
 
   it("answers a free-text request with the ranked routes and the map link", async () => {
     const { chat } = realChat();
-    const res = await handleWhatsAppWebhook(wahaEvent({ body: "da Tijuca pra Lapa" }), noHeaders, deps({ chat }));
+    const choices = createMemoryRouteChoiceStore();
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "da Tijuca pra Lapa" }), noHeaders, deps({ chat, choices }));
     expect(res.body.chat?.status).toBe("routes");
-    const text = res.body.replies![0]!;
-    expect(text).toContain("de Tijuca para Lapa");
-    expect(text).toContain("fromName=Tijuca&toName=Lapa");
+    expect(res.body.replies![0]!).toContain("🚦 *Tijuca → Lapa*");
+    const picked = await handleWhatsAppWebhook(wahaEvent({ body: "1" }), noHeaders, deps({ chat, choices }));
+    expect(picked.body.replies![0]!).toContain("fromName=Tijuca&toName=Lapa");
   });
 
   it("uses a location pin sent after the destination as the origin", async () => {
@@ -988,7 +1027,6 @@ describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => 
     expect(res.body.chat?.status).toBe("routes");
     const text = waha.sent[0]!.body.text;
     expect(text).toMatch(/^🎙️ Entendi: "da Tijuca pra Lapa"\n_Áudio transcrito por serviço externo\._\n\n/);
-    expect(text).toContain("de Tijuca para Lapa");
-    expect(text).toContain("fromName=Tijuca&toName=Lapa");
+    expect(text).toContain("🚦 *Tijuca → Lapa*");
   });
 });
