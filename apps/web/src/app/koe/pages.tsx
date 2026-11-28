@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect } from "react";
-import type { RankedRoute } from "@/domain/types";
+import { Suspense, useEffect, useRef } from "react";
+import type { ChatStatus, RankedRoute } from "@/domain/types";
 import { Ajustes } from "./ajustes";
 import { Bairros } from "./bairros";
 import { Busca } from "./busca";
@@ -14,24 +14,36 @@ import { MinhasRotas } from "./minhas-rotas";
 import { Riscos } from "./riscos";
 import { RouteDetail } from "./route-detail";
 import { parseRouteLink } from "./route-link";
-import { searchFromParams } from "./search-query";
+import { coordsParamsFromRequest, searchFromParams } from "./search-query";
 import { Viagem } from "./viagem";
 
 function tripHref(trip: SavedTrip, alternative: boolean) {
   return searchHref(alternative ? `${trip.query}, evitando a Praça da Bandeira` : trip.query);
 }
 
-export function InicioPage() {
+function isFollowUpStatus(status: ChatStatus | undefined): boolean {
+  return status === "need_origin" || status === "need_destination" || status === "not_found";
+}
+
+/** Isola `useSearchParams` em um boundary mínimo para não abortar o SSR de `<Inicio />`. */
+function WhatsAppLinkRedirect() {
   const router = useRouter();
   const params = useSearchParams();
-  const { chat, trips } = useKoe();
-  // O bot do WhatsApp manda `/?from=<lat>,<lng>&to=...`: abre a busca com esse trajeto.
   const deepLink = parseRouteLink(new URLSearchParams(params.toString())) !== null;
   useEffect(() => {
     if (deepLink) router.replace(`/rotas?${params.toString()}`);
   }, [deepLink, params, router]);
+  return null;
+}
+
+export function InicioPage() {
+  const router = useRouter();
+  const { chat, trips } = useKoe();
   return (
     <View name="inicio">
+      <Suspense>
+        <WhatsAppLinkRedirect />
+      </Suspense>
       <Inicio
         trips={trips}
         gps={chat.gps}
@@ -56,15 +68,32 @@ export function RotasPage() {
   const search = searchFromParams(params);
   const rotaId = params.get("rota");
   const viagem = params.get("viagem") === "1";
+  const pendingFollowUp = useRef(false);
 
   const key = search?.key;
   useEffect(() => {
     if (!search || search.key === sentQuery.current) return;
+    pendingFollowUp.current = false;
     sentQuery.current = search.key;
     reset();
     void (search.kind === "coords" ? loadByCoords(search.origin, search.destination) : send(search.text));
     // `search` é derivado da URL a cada render; `key` diz quando ele mudou de fato.
   }, [key, reset, send, loadByCoords, sentQuery]);
+
+  useEffect(() => {
+    if (isFollowUpStatus(answer?.status)) {
+      pendingFollowUp.current = true;
+      return;
+    }
+    if (answer?.status !== "routes" || !answer.request || !pendingFollowUp.current) return;
+    pendingFollowUp.current = false;
+    const next = coordsParamsFromRequest(answer.request);
+    if (rotaId) next.set("rota", rotaId);
+    if (viagem) next.set("viagem", "1");
+    const nextSearch = searchFromParams(next);
+    if (nextSearch) sentQuery.current = nextSearch.key;
+    router.replace(`/rotas?${next.toString()}`);
+  }, [answer, rotaId, viagem, router, sentQuery]);
 
   function href(patch: Record<string, string | null>) {
     const next = new URLSearchParams(params);
@@ -77,6 +106,12 @@ export function RotasPage() {
   }
 
   function ask(text: string) {
+    if (isFollowUpStatus(answer?.status)) {
+      pendingFollowUp.current = true;
+      void send(text);
+      return;
+    }
+    pendingFollowUp.current = false;
     sentQuery.current = text;
     router.push(searchHref(text));
     void send(text);

@@ -11,6 +11,7 @@ import {
   OPT_OUT_CONFIRMED,
   SUBSCRIPTION_FAILED,
 } from "./format";
+import { REACTION_TIMEOUT_MS, startStatusReactions, type StatusReactions } from "./reactions";
 import type { SubscriberStore } from "./subscribers";
 import type { AudioTranscriber } from "./transcribe";
 import {
@@ -35,8 +36,13 @@ export type WhatsAppDeps = {
   appUrl: string;
   /** Descarta reentregas do WAHA. Só vale com WAHA ligado: o dry run responde toda vez. */
   isFirstDelivery?: MessageDeduper;
-  /** Inscrições pedidas com `avisar`/`parar`. Só grava com WAHA ligado: o dry run só mostra a resposta. */
-  subscribers?: Pick<SubscriberStore, "add" | "remove">;
+  /**
+   * Inscrições pedidas com `avisar`/`parar`. Só grava com WAHA ligado: o dry run só mostra a resposta.
+   * As reações de status (🤔, veículo, 👍) também só vão para quem está inscrito.
+   */
+  subscribers?: Pick<SubscriberStore, "add" | "remove" | "list">;
+  /** Mantém viva a fila de reações depois da resposta HTTP (o `after` do Next na rota). */
+  runAfterResponse?: (task: Promise<void>) => void;
   /** Limite de mensagens por passageiro; `false` não responde. */
   allow?: (userId: string) => Promise<boolean>;
   /** Transcreve áudios recebidos pelo WAHA. Ausente: pede para o passageiro escrever. */
@@ -65,7 +71,6 @@ export type WebhookResponse = {
  * usa o pin como origem.
  */
 export const LOCATION_ONLY_TEXT = "Já mandei meu ponto de partida pelo GPS, pode seguir";
-export const RECEIVED_REACTION = "👍";
 const DEFAULT_AUDIO_TIMEOUT_MS = 12_000;
 
 type SubscriptionCommand = "avisar" | "parar";
@@ -215,18 +220,43 @@ export async function handleWhatsAppWebhook(
   }
 
   const client = deps.waha ? createWahaClient(deps.waha) : undefined;
-  const ack = client
-    ? client.react(message.messageId, RECEIVED_REACTION).catch((error) => {
-        console.warn("[whatsapp] reação pelo WAHA falhou", error);
-      })
-    : undefined;
+  const subscribers = deps.subscribers;
+  const reactions =
+    client && subscribers
+      ? startStatusReactions({
+          react: (reaction) => client.react(message.messageId, reaction, REACTION_TIMEOUT_MS),
+          optedIn: async () => (await subscribers.list()).includes(message.chatId),
+        })
+      : undefined;
+  let replied = false;
+  try {
+    const response = await answer(message, deps, client);
+    replied = response.body.sent === true;
+    return response;
+  } finally {
+    if (reactions) finishReactions(reactions, replied, deps);
+  }
+}
 
+function finishReactions(reactions: StatusReactions, replied: boolean, deps: WhatsAppDeps): void {
+  const queue = reactions.done(replied);
+  try {
+    deps.runAfterResponse?.(queue);
+  } catch (error) {
+    console.warn("[whatsapp] não deu para agendar as reações", error instanceof Error ? error.name : "erro");
+  }
+}
+
+async function answer(
+  message: IncomingWhatsAppMessage,
+  deps: WhatsAppDeps,
+  client: WahaClient | undefined,
+): Promise<WebhookResponse> {
   const { replies, chat } = await replyTo(message, client, deps);
   if (!client) {
     return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: false, chat } };
   }
 
-  await ack;
   try {
     for (const text of replies) await client.sendText(message.chatId, text);
   } catch (error) {

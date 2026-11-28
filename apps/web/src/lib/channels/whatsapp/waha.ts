@@ -13,7 +13,8 @@ export type DownloadedMedia = { bytes: Uint8Array; mediaType: string };
 
 export type WahaClient = {
   sendText(chatId: string, text: string): Promise<void>;
-  react(messageId: string, reaction: string): Promise<void>;
+  /** `timeoutMs` aborta a chamada; o erro traz só o status, nunca o corpo do WAHA. */
+  react(messageId: string, reaction: string, timeoutMs?: number): Promise<void>;
   downloadMedia(mediaUrl: string, maxBytes?: number, fallbackMediaType?: string): Promise<DownloadedMedia>;
 };
 
@@ -111,15 +112,19 @@ export function createWahaClient(config: WahaConfig): WahaClient {
         throw new Error(`WAHA sendText ${res.status}: ${(await res.text()).slice(0, 200)}`);
       }
     },
-    async react(messageId, reaction) {
-      const res = await doFetch(`${config.baseUrl}/api/reaction`, {
-        method: "PUT",
-        headers,
-        body: JSON.stringify({ session: config.session, messageId, reaction }),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        throw new Error(`WAHA reaction ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    async react(messageId, reaction, timeoutMs = SEND_TIMEOUT_MS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await doFetch(`${config.baseUrl}/api/reaction`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ session: config.session, messageId, reaction }),
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`WAHA reaction ${res.status}`);
+      } finally {
+        clearTimeout(timer);
       }
     },
     async downloadMedia(mediaUrl, maxBytes = MAX_MEDIA_BYTES, fallbackMediaType = DEFAULT_AUDIO_MEDIA_TYPE) {
