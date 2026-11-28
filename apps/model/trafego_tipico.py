@@ -281,7 +281,8 @@ def velocidade_tipica(lat, lon, minuto_do_dia, caminho=None):
     if not faixas:
         return None
 
-    faixa = (int(minuto_do_dia) // SLOT_MIN) * SLOT_MIN
+    # minuto_do_dia é horário do Rio (BRT); quem tem epoch UTC converte com ((T - 3*3600) % 86400) / 60.
+    faixa = ((int(minuto_do_dia) % 1440) // SLOT_MIN) * SLOT_MIN
     exata = faixas.get(str(faixa))
     if exata is not None:
         return exata['mediana']

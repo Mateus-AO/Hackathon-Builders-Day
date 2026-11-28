@@ -148,6 +148,11 @@ def check_eventos(
     header, rows = read_csv_rows(eventos_path)
     if header != expected_cols:
         errors.append(f"colunas divergentes: esperado {expected_cols}, obtido {header}")
+    if not rows:
+        errors.append("arquivo sem eventos")
+    sem_detector = sum(1 for r in rows if not (r.get("modelo_detector") or "").strip())
+    if sem_detector:
+        errors.append(f"{sem_detector} linhas sem modelo_detector")
 
     seen_ids: set[str] = set()
     dup_ids = 0
@@ -201,6 +206,14 @@ def check_decisoes(
     header, rows = read_csv_rows(decisoes_path)
     if header != expected_cols:
         errors.append(f"colunas divergentes: esperado {expected_cols}, obtido {header}")
+    if not rows:
+        errors.append("arquivo sem decisoes")
+    ids = [r.get("id_evento") for r in rows]
+    if len(ids) != len(set(ids)):
+        errors.append(f"{len(ids) - len(set(ids))} id_evento duplicados")
+    datas_invalidas = sum(1 for r in rows if (r.get("decidido_em") or "").strip() and parse_timestamp(r["decidido_em"]) is None)
+    if datas_invalidas:
+        errors.append(f"{datas_invalidas} decidido_em invalidos")
 
     missing_ev = 0
     same_model = 0
@@ -369,6 +382,8 @@ def check_url(base_url: str) -> bool:
         sig_errors.append("campo 'signals' ausente ou nao e objeto")
     else:
         signals = data["signals"]
+        if not signals:
+            sig_errors.append("nenhum sinal devolvido para os trechos enviados")
         for seg_id, sig in signals.items():
             if not isinstance(sig, dict):
                 sig_errors.append(f"{seg_id}: sinal nao e objeto")
@@ -384,7 +399,7 @@ def check_url(base_url: str) -> bool:
                     sig_errors.append(f"{seg_id}: riskScore invalido ({rs})")
             if "delaySeconds" in sig and sig["delaySeconds"] is not None:
                 ds = sig["delaySeconds"]
-                if isinstance(ds, bool) or not isinstance(ds, (int, float)) or ds < 0:
+                if isinstance(ds, bool) or not isinstance(ds, (int, float)) or not math.isfinite(ds) or ds < 0:
                     sig_errors.append(f"{seg_id}: delaySeconds invalido ({ds})")
 
     if sig_errors:
