@@ -2,6 +2,19 @@
 
 Guia para ligar o bot de WhatsApp do app (`https://hackathon-builders-day.vercel.app`) usando só o navegador do celular e o WhatsApp. O WAHA recebe as mensagens, chama `POST /api/channels/whatsapp/webhook` no Vercel, e o app responde via `POST /api/sendText` do WAHA com o header `X-Api-Key`.
 
+## Como o app responde
+
+O webhook chama `handleChatMessage` (o mesmo do `POST /api/chat`, contrato `ChatRequest`/`ChatResponse` em `apps/web/src/domain/types.ts`) com `channel: "whatsapp"` e o chat id do remetente (ex.: `5521999999999@c.us`) como `userId`. A conversa em andamento (origem ou destino que faltava) fica no Upstash pela chave `whatsapp:<chatId>`, então funciona em qualquer instância da Vercel.
+
+- **Texto:** vai como `text` (cortado em 500 caracteres).
+- **Pin de localização:** vira `location` e serve de origem ("Sua localização"). Pode mandar antes ou depois do destino.
+- **Áudio, foto, figurinha:** resposta educada dizendo que só entende texto e localização.
+- **Grupos, status, canais e mensagens do próprio bot:** ignorados.
+- **Resposta:** cada `status` vira texto de WhatsApp. Em `routes`, as 3 rotas ranqueadas (a mesma rota que ganha duas categorias aparece uma vez) com tempo, tarifa e motivos, os bloqueios desviados, o aviso `Simulado` quando os sinais são de exemplo (`sources.signals === "stub"`) e o link do mapa interativo (`/?from=...&to=...&fromName=...&toName=...`). Em `need_origin`, uma dica de como mandar o pin; em `not_found`, um exemplo de pedido.
+- **Reentrega do WAHA:** o id da mensagem é gravado no Upstash com `SET whatsapp:msg:<id> 1 EX 86400 NX`; a mesma mensagem não é respondida duas vezes, nem por instâncias diferentes. Sem `KV_REST_API_URL`/`KV_REST_API_TOKEN`, ou se o Redis falhar, a checagem cai para a memória da instância (no pior caso responde duas vezes; nunca deixa de responder).
+- **Limite:** 10 mensagens por minuto por passageiro (o mesmo `allowRequest` do `/api/chat`). Acima disso o bot não responde, para não entrar em loop com outro robô. No dry run, que é público, também vale 10 por minuto por IP e a resposta é `429`.
+- **Dry run (`?dryRun=1`):** não chama o WAHA nem confere HMAC; devolve no corpo `replies` (o texto que iria para o WhatsApp) e `chat` (`status` e `sources`). Repetir o mesmo evento responde de novo.
+
 Fatos conferidos nas docs oficiais em 28/11/2026. Itens marcados com **(não verificado)** não foram confirmados em fonte primária.
 
 ## 0. Antes de começar
@@ -88,12 +101,13 @@ No vercel.com pelo celular: **Project → Settings → Environment Variables**, 
 | `WAHA_ALERT_CHAT_IDS` | chats que recebem alertas, separados por vírgula (ex.: `5521999999999@c.us`) |
 | `ALERTS_TOKEN` | segredo exigido para enviar alertas reais |
 | `PUBLIC_APP_URL` | opcional; padrão `https://hackathon-builders-day.vercel.app` |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | já criadas pela integração Upstash; o webhook usa para a conversa, o limite e o dedupe |
 
 Depois vá em **Deployments**, abra o último deploy e toque em **Redeploy**. Variável nova só vale depois do redeploy.
 
 ## 6. Verifique
 
-1. Abra `https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook` no navegador. A resposta mostra se o WAHA está configurado.
+1. Abra `https://hackathon-builders-day.vercel.app/api/channels/whatsapp/webhook` no navegador. A resposta mostra se o WAHA está configurado, se o HMAC é exigido e se o dedupe usa `redis` ou `memory`.
 2. De outro número, mande para o bot: `de Copacabana para o Maracanã`. A resposta deve chegar em segundos.
 3. Teste sem WhatsApp (dry-run, não envia nada):
 

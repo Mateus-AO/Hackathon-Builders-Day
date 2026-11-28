@@ -1,8 +1,11 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import type { RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
-import type { AgentTurn, PassengerAgent, PassengerInput } from "../types";
-import { handleWhatsAppWebhook, type WhatsAppDeps } from "./webhook";
+import type { ChatRequest, ChatResponse, RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
+import { demoProvider } from "@/lib/chat/agent/demo";
+import { handleChatMessage } from "@/lib/chat/handle-chat";
+import { createMemoryChatStore } from "@/lib/chat/store";
+import { createMemoryDeduper } from "./dedupe";
+import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, type WhatsAppDeps } from "./webhook";
 
 const APP_URL = "https://app.test";
 
@@ -65,19 +68,32 @@ const routes: RankedRoute[] = [
   },
 ];
 
-const routesTurn: AgentTurn = {
-  message: "Encontrei 3 opções de Copacabana até Maracanã.",
+const routesResponse: ChatResponse = {
+  status: "routes",
+  message: "De Copacabana para Maracanã.\nMais rápida: 38 min, R$ 7,50, de metrô.",
   request,
-  result: { routes, signalSource: "stub", avoidedClosures: [] },
+  routes,
+  avoidedClosures: [
+    { segmentId: "s1", location: { lat: -22.91, lng: -43.21 }, reasons: ["Simulado: obra na Praça da Bandeira"] },
+  ],
+  sources: { agent: "demo", signals: "stub" },
 };
 
-function fakeAgent(reply: (input: PassengerInput) => AgentTurn = () => routesTurn) {
-  const inputs: PassengerInput[] = [];
-  const agent: PassengerAgent = async (input) => {
+const reply = (status: ChatResponse["status"], message: string): ChatResponse => ({
+  status,
+  message,
+  routes: [],
+  avoidedClosures: [],
+  sources: { agent: "demo", signals: "stub" },
+});
+
+function fakeChat(answer: (input: ChatRequest) => ChatResponse = () => routesResponse) {
+  const inputs: ChatRequest[] = [];
+  const chat = async (input: ChatRequest) => {
     inputs.push(input);
-    return reply(input);
+    return answer(input);
   };
-  return { agent, inputs };
+  return { chat, inputs };
 }
 
 type SentRequest = { url: string; headers: Record<string, string>; body: { session: string; chatId: string; text: string } };
@@ -109,22 +125,22 @@ function wahaEvent(payload: Record<string, unknown>, event = "message") {
 const noHeaders = new Headers();
 
 function deps(overrides: Partial<WhatsAppDeps> = {}): WhatsAppDeps {
-  return { agent: fakeAgent().agent, appUrl: APP_URL, ...overrides };
+  return { chat: fakeChat().chat, appUrl: APP_URL, isFirstDelivery: createMemoryDeduper(), ...overrides };
 }
 
 describe("WhatsApp webhook", () => {
   it("answers a free-text route request with the 3 ranked routes through WAHA", async () => {
-    const { agent, inputs } = fakeAgent();
+    const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
 
     const res = await handleWhatsAppWebhook(
       wahaEvent({ body: "de Copacabana para o Maracanã" }),
       noHeaders,
-      deps({ agent, waha: waha.config }),
+      deps({ chat, waha: waha.config }),
     );
 
     expect(res.status).toBe(200);
-    expect(inputs).toEqual([{ conversationId: "5521999999999@c.us", text: "de Copacabana para o Maracanã" }]);
+    expect(inputs).toEqual([{ channel: "whatsapp", userId: "5521999999999@c.us", text: "de Copacabana para o Maracanã" }]);
     expect(waha.sent).toHaveLength(1);
     const call = waha.sent[0]!;
     expect(call.url).toBe("https://waha.test/api/sendText");
@@ -133,7 +149,7 @@ describe("WhatsApp webhook", () => {
     expect(call.body.chatId).toBe("5521999999999@c.us");
 
     const text = call.body.text;
-    expect(text).toContain("Encontrei 3 opções de Copacabana até Maracanã.");
+    expect(text).toContain("2 opções de Copacabana para Maracanã");
     expect(text).toContain("Mais rápida e mais segura");
     expect(text).toContain("Mais barata");
     expect(text).toContain("38 min");
@@ -143,8 +159,11 @@ describe("WhatsApp webhook", () => {
     expect(text).toContain("Cardeal Arcoverde → Central");
     expect(text).toContain("Ônibus 485");
     expect(text).toContain("Evita trecho com alerta");
-    expect(text).toContain("simulados");
-    expect(text).toContain(`${APP_URL}/?from=-22.9649,-43.1786&to=-22.9121,-43.2302`);
+    expect(text).toContain("Simulado: bloqueios e riscos");
+    expect(text).toContain("Desviei de 1 trecho bloqueado");
+    expect(text).toContain("obra na Praça da Bandeira");
+    expect(text).toContain(`${APP_URL}/?from=-22.9649,-43.1786&to=-22.9121,-43.2302&fromName=Copacabana&toName=Maracan%C3%A3`);
+    expect(res.body.chat).toEqual({ status: "routes", sources: { agent: "demo", signals: "stub" } });
   });
 
   it("lists the metro route once even though it wins two categories", async () => {
@@ -154,24 +173,55 @@ describe("WhatsApp webhook", () => {
     expect(text.match(/Cardeal Arcoverde → Central/g)).toHaveLength(1);
   });
 
-  it("relays the agent's follow-up question when the origin is missing", async () => {
-    const question = "De onde você vai sair? Manda o bairro ou compartilha sua localização 📍";
-    const { agent } = fakeAgent(() => ({ message: question }));
+  it("omits the simulated notice when the signals are remote", async () => {
+    const { chat } = fakeChat(() => ({ ...routesResponse, sources: { agent: "gateway", signals: "remote" } }));
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "copa maraca" }), noHeaders, deps({ chat }));
+    expect(res.body.replies?.[0]).not.toContain("⚠️ Simulado");
+  });
+
+  it("asks for the origin with a tip to share the location pin", async () => {
+    const question = "Indo para Lapa. De onde você sai?";
+    const { chat } = fakeChat(() => reply("need_origin", question));
     const waha = fakeWaha();
 
-    await handleWhatsAppWebhook(wahaEvent({ body: "quero ir pra Lapa" }), noHeaders, deps({ agent, waha: waha.config }));
+    await handleWhatsAppWebhook(wahaEvent({ body: "quero ir pra Lapa" }), noHeaders, deps({ chat, waha: waha.config }));
 
-    expect(waha.sent.map((s) => s.body.text)).toEqual([question]);
+    expect(waha.sent).toHaveLength(1);
+    expect(waha.sent[0]!.body.text).toMatch(/^Indo para Lapa\. De onde você sai\?\n\n📍/);
+  });
+
+  it.each([
+    ["need_destination", "Saindo de Tijuca. Para onde você quer ir?"],
+    ["unavailable", "Não consegui calcular rotas agora. Tente de novo em instantes."],
+    ["saved_routine", "Rotina salva."],
+  ] as const)("relays the %s message as is", async (status, message) => {
+    const { chat } = fakeChat(() => reply(status, message));
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), noHeaders, deps({ chat }));
+    expect(res.body.replies).toEqual([message]);
+  });
+
+  it("adds an example when a place is not found", async () => {
+    const { chat } = fakeChat(() => reply("not_found", 'Não encontrei "Xpto" no Rio.'));
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "de Xpto pra Lapa" }), noHeaders, deps({ chat }));
+    expect(res.body.replies?.[0]).toContain("de Copacabana para o Maracanã");
+  });
+
+  it("caps long messages at the chat's 500 characters", async () => {
+    const { chat, inputs } = fakeChat();
+    await handleWhatsAppWebhook(wahaEvent({ body: "a".repeat(800) }), noHeaders, deps({ chat }));
+    expect(inputs[0]!.text).toHaveLength(500);
   });
 
   it("passes a shared WhatsApp location to the agent as the passenger's position", async () => {
-    const { agent, inputs } = fakeAgent();
+    const { chat, inputs } = fakeChat();
     await handleWhatsAppWebhook(
       wahaEvent({ body: "", location: { latitude: -22.9711, longitude: -43.1822 } }),
       noHeaders,
-      deps({ agent }),
+      deps({ chat }),
     );
-    expect(inputs).toEqual([{ conversationId: "5521999999999@c.us", location: { lat: -22.9711, lng: -43.1822 } }]);
+    expect(inputs).toEqual([
+      { channel: "whatsapp", userId: "5521999999999@c.us", text: LOCATION_ONLY_TEXT, location: { lat: -22.9711, lng: -43.1822 } },
+    ]);
   });
 
   it.each([
@@ -180,28 +230,29 @@ describe("WhatsApp webhook", () => {
     ["status broadcasts", { from: "status@broadcast", body: "foto" }, "message"],
     ["other events", { body: "de Copacabana para o Maracanã" }, "message.ack"],
   ])("ignores %s", async (_label, payload, event) => {
-    const { agent, inputs } = fakeAgent();
+    const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
-    const res = await handleWhatsAppWebhook(wahaEvent(payload, event), noHeaders, deps({ agent, waha: waha.config }));
+    const res = await handleWhatsAppWebhook(wahaEvent(payload, event), noHeaders, deps({ chat, waha: waha.config }));
     expect(res.status).toBe(200);
     expect(inputs).toEqual([]);
     expect(waha.sent).toEqual([]);
   });
 
   it("tells the passenger it only understands text and location when they send audio", async () => {
-    const { agent, inputs } = fakeAgent();
+    const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
-    await handleWhatsAppWebhook(wahaEvent({ body: "", hasMedia: true }), noHeaders, deps({ agent, waha: waha.config }));
+    await handleWhatsAppWebhook(wahaEvent({ body: "", hasMedia: true }), noHeaders, deps({ chat, waha: waha.config }));
     expect(inputs).toEqual([]);
     expect(waha.sent[0]!.body.text).toMatch(/texto/);
   });
 
   it("answers a redelivered message only once", async () => {
-    const { agent, inputs } = fakeAgent();
+    const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
+    const isFirstDelivery = createMemoryDeduper();
     const body = wahaEvent({ body: "de Copacabana para o Maracanã" });
-    await handleWhatsAppWebhook(body, noHeaders, deps({ agent, waha: waha.config }));
-    await handleWhatsAppWebhook(body, noHeaders, deps({ agent, waha: waha.config }));
+    await handleWhatsAppWebhook(body, noHeaders, deps({ chat, waha: waha.config, isFirstDelivery }));
+    await handleWhatsAppWebhook(body, noHeaders, deps({ chat, waha: waha.config, isFirstDelivery }));
     expect(inputs).toHaveLength(1);
     expect(waha.sent).toHaveLength(1);
   });
@@ -221,12 +272,30 @@ describe("WhatsApp webhook", () => {
     expect(res.body.replies?.[0]).toContain("Mais barata");
   });
 
-  it("apologizes instead of failing when the agent throws", async () => {
-    const agent: PassengerAgent = async () => {
+  it("does not answer a passenger over the rate limit", async () => {
+    const { chat, inputs } = fakeChat();
+    const waha = fakeWaha();
+    const res = await handleWhatsAppWebhook(
+      wahaEvent({ body: "oi" }),
+      noHeaders,
+      deps({ chat, waha: waha.config, allow: async () => false }),
+    );
+    expect(res.status).toBe(200);
+    expect(inputs).toEqual([]);
+    expect(waha.sent).toEqual([]);
+  });
+
+  it("answers 429 to a dry run over the rate limit", async () => {
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), noHeaders, deps({ allow: async () => false }));
+    expect(res.status).toBe(429);
+  });
+
+  it("apologizes instead of failing when the chat throws", async () => {
+    const chat = async (): Promise<ChatResponse> => {
       throw new Error("boom");
     };
     const waha = fakeWaha();
-    const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), noHeaders, deps({ agent, waha: waha.config }));
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), noHeaders, deps({ chat, waha: waha.config }));
     expect(res.status).toBe(200);
     expect(waha.sent[0]!.body.text).toMatch(/Desculpa/);
   });
@@ -236,12 +305,12 @@ describe("WhatsApp webhook", () => {
     const sign = (raw: string) => createHmac("sha512", key).update(raw).digest("hex");
 
     it("accepts a correctly signed event", async () => {
-      const { agent, inputs } = fakeAgent();
+      const { chat, inputs } = fakeChat();
       const raw = wahaEvent({ body: "de Copacabana para o Maracanã" });
       const res = await handleWhatsAppWebhook(
         raw,
         new Headers({ "X-Webhook-Hmac": sign(raw), "X-Webhook-Hmac-Algorithm": "sha512" }),
-        deps({ agent, hmacKey: key }),
+        deps({ chat, hmacKey: key }),
       );
       expect(res.status).toBe(200);
       expect(inputs).toHaveLength(1);
@@ -251,9 +320,9 @@ describe("WhatsApp webhook", () => {
       ["a missing signature", undefined],
       ["a wrong signature", "deadbeef"],
     ])("rejects %s without calling the agent", async (_label, signature) => {
-      const { agent, inputs } = fakeAgent();
+      const { chat, inputs } = fakeChat();
       const headers = new Headers(signature ? { "X-Webhook-Hmac": signature } : {});
-      const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), headers, deps({ agent, hmacKey: key }));
+      const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), headers, deps({ chat, hmacKey: key }));
       expect(res.status).toBe(401);
       expect(inputs).toEqual([]);
     });
@@ -262,5 +331,58 @@ describe("WhatsApp webhook", () => {
   it("rejects a body that is not JSON", async () => {
     const res = await handleWhatsAppWebhook("not json", noHeaders, deps());
     expect(res.status).toBe(400);
+  });
+});
+
+describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => {
+  function realChat() {
+    const store = createMemoryChatStore();
+    const planned: RouteRequest[] = [];
+    const chat = (input: ChatRequest) =>
+      handleChatMessage(input, {
+        store,
+        links: [{ provider: demoProvider, timeoutMs: 1000 }],
+        planRoutes: async (req) => {
+          planned.push(req);
+          return { routes, signalSource: "stub", avoidedClosures: [] };
+        },
+      });
+    return { chat, planned };
+  }
+
+  it("answers a free-text request with the ranked routes and the map link", async () => {
+    const { chat } = realChat();
+    const res = await handleWhatsAppWebhook(wahaEvent({ body: "da Tijuca pra Lapa" }), noHeaders, deps({ chat }));
+    expect(res.body.chat?.status).toBe("routes");
+    const text = res.body.replies![0]!;
+    expect(text).toContain("de Tijuca para Lapa");
+    expect(text).toContain("fromName=Tijuca&toName=Lapa");
+  });
+
+  it("uses a location pin sent after the destination as the origin", async () => {
+    const { chat, planned } = realChat();
+    const first = await handleWhatsAppWebhook(wahaEvent({ body: "quero ir pra Lapa" }), noHeaders, deps({ chat }));
+    expect(first.body.chat?.status).toBe("need_origin");
+
+    const pin = { lat: -22.9711, lng: -43.1822 };
+    const second = await handleWhatsAppWebhook(
+      wahaEvent({ body: "/9j/4AAQSkZJRgABAQAAAQABAAD", location: { latitude: pin.lat, longitude: pin.lng } }),
+      noHeaders,
+      deps({ chat }),
+    );
+    expect(second.body.chat?.status).toBe("routes");
+    expect(planned[0]?.origin).toEqual({ name: "Sua localização", location: pin });
+    expect(planned[0]?.destination.name).toBe("Lapa");
+  });
+
+  it("asks for the destination after a location pin alone", async () => {
+    const { chat } = realChat();
+    const res = await handleWhatsAppWebhook(
+      wahaEvent({ body: "", location: { latitude: -22.9711, longitude: -43.1822 } }),
+      noHeaders,
+      deps({ chat }),
+    );
+    expect(res.body.chat?.status).toBe("need_destination");
+    expect(res.body.replies?.[0]).toContain("Sua localização");
   });
 });

@@ -81,14 +81,16 @@ export function parseWahaEvent(body: unknown): ParsedWahaEvent | undefined {
   if (payload.fromMe === true) return { kind: "ignored", reason: "mensagem do próprio bot" };
   if (NON_PERSON_CHAT.test(payload.from)) return { kind: "ignored", reason: "grupo, canal ou status" };
 
-  const text = typeof payload.body === "string" && payload.body.trim() ? payload.body.trim() : undefined;
+  const location = readLocation(payload);
+  // Num pin de localização, o `body` do WAHA (engine WEBJS) é a miniatura do mapa em base64, não texto.
+  const text = !location && typeof payload.body === "string" && payload.body.trim() ? payload.body.trim() : undefined;
   return {
     kind: "message",
     message: {
       messageId: payload.id,
       chatId: payload.from,
       text,
-      location: readLocation(payload),
+      location,
       hasMedia: payload.hasMedia === true,
     },
   };

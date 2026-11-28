@@ -1,5 +1,4 @@
-import type { LatLng, RankCategory, RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
-import type { RoutingResult } from "@/lib/routing";
+import type { ChatResponse, LatLng, RankCategory, RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
 
 const CATEGORY_LABEL: Record<RankCategory, { icon: string; label: string }> = {
   fastest: { icon: "⚡", label: "mais rápida" },
@@ -80,29 +79,62 @@ export function mapLink(appUrl: string, request: RouteRequest): string {
   return `${appUrl}/?${params.toString().replace(/%2C/g, ",")}`;
 }
 
-export function formatRoutesMessage(
-  intro: string,
-  request: RouteRequest,
-  result: RoutingResult,
-  appUrl: string,
-): string {
-  const blocks = [intro];
-  for (const { route, categories, reasons } of groupById(result.routes)) {
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function routesMessage(response: ChatResponse & { request: RouteRequest }, appUrl: string): string {
+  const { request } = response;
+  const from = request.origin.name ?? "sua origem";
+  const to = request.destination.name ?? "seu destino";
+  const groups = groupById(response.routes);
+  const blocks = [`🚦 ${plural(groups.length, "opção", "opções")} de ${from} para ${to}:`];
+  for (const { route, categories, reasons } of groups) {
     const icons = categories.map((c) => CATEGORY_LABEL[c].icon).join("");
     const labels = capitalize(categories.map((c) => CATEGORY_LABEL[c].label).join(" e "));
     blocks.push(
       [
         `${icons} *${labels}* · ${minutes(route.durationSeconds)} · ${reais(route.fareCents)}`,
         toRides(route.segments).map(describeRide).join(" → "),
-        ...reasons.map((r) => `• _${r}_`),
+        ...reasons.map((r) => `• ${r}`),
       ].join("\n"),
     );
   }
-  if (result.signalSource === "stub") {
-    blocks.push("⚠️ Alertas e riscos simulados (dados de exemplo).");
+  const closures = response.avoidedClosures;
+  if (closures.length > 0) {
+    const reasons = [...new Set(closures.map((c) => c.reasons[0]).filter(Boolean))].slice(0, 3);
+    blocks.push(
+      [`🚧 Desviei de ${plural(closures.length, "trecho bloqueado", "trechos bloqueados")}:`, ...reasons.map((r) => `• ${r}`)].join(
+        "\n",
+      ),
+    );
+  }
+  if (response.sources.signals === "stub") {
+    blocks.push("⚠️ Simulado: bloqueios e riscos desta demonstração são dados de exemplo.");
   }
   blocks.push(`🗺️ Ver no mapa: ${mapLink(appUrl, request)}`);
   return blocks.join("\n\n");
+}
+
+const NEED_ORIGIN_TIP = "📍 Dica: no WhatsApp, toque no clipe → Localização para mandar onde você está.";
+const NOT_FOUND_TIP = "Exemplo: *de Copacabana para o Maracanã*.";
+
+/** Converte a resposta do chat (mesmo contrato da web) em texto de WhatsApp. */
+export function formatChatReply(response: ChatResponse, appUrl: string): string {
+  switch (response.status) {
+    case "routes":
+      return response.request && response.routes.length > 0
+        ? routesMessage({ ...response, request: response.request }, appUrl)
+        : response.message;
+    case "need_origin":
+      return `${response.message}\n\n${NEED_ORIGIN_TIP}`;
+    case "not_found":
+      return `${response.message}\n\n${NOT_FOUND_TIP}`;
+    case "need_destination":
+    case "unavailable":
+    case "saved_routine":
+      return response.message;
+  }
 }
 
 export const MEDIA_NOT_SUPPORTED =
