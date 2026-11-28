@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { DEFAULT_SETTINGS, type Settings } from "./ajustes";
+import { DEFAULT_SETTINGS, withDefaults, type Settings } from "./settings";
 import { EXAMPLE_TRIPS, type SavedTrip } from "./examples";
 import { BottomNav, type Tab } from "./ui";
 import { useChat, type Chat } from "./use-chat";
@@ -67,13 +67,16 @@ export function KoeShell({ children }: { children: ReactNode }) {
   const chat = useChat();
   const sentQuery = useRef<string | null>(null);
   const [trips, setTrips] = useStored<SavedTrip[]>("koe-trips", EXAMPLE_TRIPS);
-  const [settings, setSettings] = useStored<Settings>("koe-settings", DEFAULT_SETTINGS);
+  const [stored, setSettings] = useStored<Settings>("koe-settings", DEFAULT_SETTINGS);
+  const settings = withDefaults(stored);
   const [bairros, setBairros] = useStored<string[]>("koe-bairros", ["Botafogo", "Centro", "Tijuca"]);
   const [fresh, setFresh] = useState("");
 
   useEffect(() => {
-    document.documentElement.dataset.theme = settings.on.dark ? "dark" : "light";
-  }, [settings.on.dark]);
+    const root = document.documentElement;
+    root.dataset.theme = settings.theme === "claro" ? "light" : "dark";
+    root.dataset.tone = settings.theme === "escuro" ? "black" : "blue";
+  }, [settings.theme]);
 
   const tab = tabOf(pathname);
   const showNav = tab !== null;

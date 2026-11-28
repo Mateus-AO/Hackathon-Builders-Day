@@ -164,10 +164,10 @@ export function AjustesPage() {
 
 export function BairrosPage() {
   const router = useRouter();
-  const { bairros, setBairros } = useKoe();
+  const { bairros, setBairros, settings } = useKoe();
   return (
     <View name="bairros">
-      <Bairros selected={bairros} onChange={setBairros} onBack={() => router.push("/ajustes")} />
+      <Bairros selected={bairros} onChange={setBairros} nearby={settings.on.nearby} onBack={() => router.push("/ajustes")} />
     </View>
   );
 }
