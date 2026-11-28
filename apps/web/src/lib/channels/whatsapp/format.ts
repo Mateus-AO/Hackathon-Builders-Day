@@ -59,7 +59,7 @@ function describeRide(ride: Ride, isLast: boolean): string {
   return `${MODE_ICON[ride.mode]} *${line}*: ${stationName(ride.from)} → ${stationName(ride.to)}`;
 }
 
-type RouteGroup = { route: RankedRoute; categories: RankCategory[]; reasons: string[] };
+type RouteGroup = { route: RankedRoute; categories: RankCategory[] };
 
 /** Uma rota que ganha várias categorias aparece uma vez só, com as categorias juntas. */
 function groupById(routes: readonly RankedRoute[]): RouteGroup[] {
@@ -68,9 +68,8 @@ function groupById(routes: readonly RankedRoute[]): RouteGroup[] {
     const group = groups.get(route.id);
     if (group) {
       group.categories.push(route.category);
-      group.reasons.push(...route.reasons.filter((r) => !group.reasons.includes(r)));
     } else {
-      groups.set(route.id, { route, categories: [route.category], reasons: [...route.reasons] });
+      groups.set(route.id, { route, categories: [route.category] });
     }
   }
   return [...groups.values()];
@@ -121,7 +120,7 @@ function answerHint(count: number): string {
   return `${numbers.slice(0, -1).join(", ")} ou ${numbers.at(-1)}`;
 }
 
-/** Uma rota só, em blocos curtos: resumo, passo a passo, por quê, avisos e mapa. */
+/** Uma rota só, em blocos curtos: resumo, passo a passo, avisos e mapa. */
 function routeDetail(
   response: RoutesResponse,
   key: ChoiceKey,
@@ -142,8 +141,6 @@ function routeDetail(
     ].join("\n"),
     ["*Passo a passo*", ...rides.map((ride, i) => `${i + 1}. ${describeRide(ride, i === rides.length - 1)}`)].join("\n"),
   ];
-  const reasons = group.reasons.slice(0, 2);
-  if (reasons.length > 0) blocks.push(["*Por que esta rota*", ...reasons.map((r) => `• ${r}`)].join("\n"));
 
   const notices: string[] = [];
   const closures = response.avoidedClosures;

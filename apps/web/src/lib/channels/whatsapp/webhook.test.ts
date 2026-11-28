@@ -219,7 +219,8 @@ describe("WhatsApp webhook", () => {
     expect(text).toContain("⏱️ 63 min   💵 R$ 5,00");
     expect(text).toContain("*Passo a passo*\n1. 🚶 Caminhe 2 min até Belfort Roxo\n2. 🚌 *Ônibus 485*: Belfort Roxo → Praça Onze");
     expect(text).toContain("4. 🚶 Caminhe 5 min até o destino");
-    expect(text).toContain("• Menor tarifa estimada (R$ 5,00)");
+    expect(text).not.toContain("Por que esta rota");
+    expect(text).not.toContain("Menor tarifa estimada");
     expect(text).toContain("🚧 Desviei de 1 trecho bloqueado (Simulado: obra na Praça da Bandeira).");
     expect(text).toContain("⚠️ Simulado: bloqueios e riscos");
     expect(text).toMatch(/Mapa: https:\/\/app\.test\/r\/[0-9a-z]{12}\/Copacabana\/Maracan%C3%A3(\n|$)/);
