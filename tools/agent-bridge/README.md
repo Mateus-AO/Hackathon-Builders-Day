@@ -19,7 +19,7 @@ Na Vercel (Production), defina `AGENT_BRIDGE_URL=https://<seu-domínio-ngrok>` e
 | `AGENT_BRIDGE_MODEL` | `claude-haiku-5-5` | |
 | `AGENT_BRIDGE_CLI` | `claude` | Só CLIs com configuração segura em `CLIS`, no `server.mjs`. |
 
-Tempos medidos em 28/11 com Haiku: extrair de 3,7 a 4,1 s, explicar de 5,7 a 6,5 s. O `/api/chat` espera 8 s por passo (`AGENT_BRIDGE_TIMEOUT_MS`).
+Tempos medidos em 28/11 com Haiku: extrair de 3,7 a 4,1 s, explicar de 5,7 a 6,5 s. O `/api/chat` espera 20 s por passo (`AGENT_BRIDGE_TIMEOUT_MS`).
 
 ## Segurança
 

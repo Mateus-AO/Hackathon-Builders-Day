@@ -104,7 +104,7 @@ A conversa em andamento fica no Upstash (`KV_REST_API_URL`/`KV_REST_API_TOKEN`) 
 Quem responde, em ordem (`AGENT_PROVIDERS`, padrão `bridge,gateway,demo`):
 
 1. `bridge`: CLI no PC do Mateus por túnel (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_SECRET`); veja [tools/agent-bridge](../../tools/agent-bridge/README.md).
-2. `gateway`: `anthropic/claude-haiku-5.5` pelo AI Gateway (troque com `AI_GATEWAY_MODEL`, um ID do catálogo em https://ai-gateway.vercel.sh/v1/models). Na Vercel autentica sozinho; local, com `AI_GATEWAY_API_KEY` ou o `VERCEL_OIDC_TOKEN` do `vercel env pull`. O Gateway exige cartão cadastrado no time da Vercel, mesmo para o crédito grátis; sem ele, toda chamada falha e o chat cai no demo. Acima de 300 chamadas por hora, pula para o demo.
+2. `gateway`: fallback em nuvem pelo AI SDK. Com `GOOGLE_GENERATIVE_AI_API_KEY`, chama direto o Google AI Studio com `gemini-4-neon` (`thinkingLevel: "low"`, troque com `GOOGLE_MODEL`), sem passar pelo AI Gateway da Vercel. Sem a chave do Google, usa `anthropic/claude-haiku-5.5` pelo AI Gateway (`AI_GATEWAY_MODEL`, autenticando por OIDC na Vercel ou `AI_GATEWAY_API_KEY` local). Acima de 300 chamadas por hora, pula para o demo.
 3. `demo`: regras e o dicionário de lugares, sem modelo. Nunca falha.
 
 Lugares: primeiro o dicionário (`src/lib/chat/places.ts`, pontos do GTFS mais bairros e lugares conhecidos); se não achar, a coordenada do modelo, só dentro do município do Rio. A resposta sempre começa dizendo de onde para onde entendeu.
@@ -185,7 +185,7 @@ Limites: são candidatos, não fatos confirmados. Passagens são interpoladas do
 
 ### Triagem
 
-Um lote por chamada, 20 s por tentativa: primeiro a ponte (`AGENT_BRIDGE_URL`/`AGENT_BRIDGE_SECRET`, gravado como `claude-haiku-5-5`), depois o AI Gateway (`AI_GATEWAY_MODEL`). `AGENT_PROVIDERS` não vale aqui. Se nenhum responder, ou o modelo omitir um evento, entra a regra, e `triage.model` fica `regra-triagem-v1`: `avisar` para `interdicao`, ou para confiança de 0,7 ou mais que não seja `comboio`; `confidence` é a do detector. A tela deve mostrar esse nome e não chamar a regra de IA.
+Um lote por chamada, 20 s por tentativa: primeiro a ponte (`AGENT_BRIDGE_URL`/`AGENT_BRIDGE_SECRET`, gravado como `claude-haiku-5-5`), depois o provedor em nuvem (`GOOGLE_GENERATIVE_AI_API_KEY` com `gemini-4-neon` thinking `low`, ou o AI Gateway via `AI_GATEWAY_MODEL`). `AGENT_PROVIDERS` não vale aqui. Se nenhum responder, ou o modelo omitir um evento, entra a regra, e `triage.model` fica `regra-triagem-v1`: `avisar` para `interdicao`, ou para confiança de 0,7 ou mais que não seja `comboio`; `confidence` é a do detector. A tela deve mostrar esse nome e não chamar a regra de IA.
 
 ### Regenerar o replay
 

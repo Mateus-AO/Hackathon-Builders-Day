@@ -11,7 +11,7 @@ import { redisConfig } from "@/signals/closure-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /** Na Vercel, o IP do cliente vem do cabeçalho posto pela plataforma. */
 function clientIp(request: Request): string {

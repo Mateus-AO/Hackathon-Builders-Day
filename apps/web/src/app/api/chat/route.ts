@@ -6,7 +6,7 @@ import { chatRequestSchema, MAX_BODY_BYTES } from "@/lib/chat/schema";
 import { getChatStore } from "@/lib/chat/store";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 function error(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });

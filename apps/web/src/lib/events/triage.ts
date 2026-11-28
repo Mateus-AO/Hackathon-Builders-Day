@@ -7,7 +7,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import type { EventTriage, TransitEvent } from "@/domain/types";
 import { bridgeConfig } from "@/lib/chat/agent/bridge";
-import { GATEWAY_MODEL } from "@/lib/chat/agent/gateway";
+import { resolveCloudModel } from "@/lib/chat/agent/gateway";
 import { toPlainText } from "@/lib/chat/schema";
 
 export const FALLBACK_MODEL = "regra-triagem-v1";
@@ -67,13 +67,19 @@ export function createTriageModels(env: Record<string, string | undefined>): Tri
       },
     });
   }
-  if (env.VERCEL || env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN) {
-    const model = env.AI_GATEWAY_MODEL?.trim() || GATEWAY_MODEL;
+  const cloud = resolveCloudModel(env);
+  if (cloud) {
     models.push({
-      name: model,
+      name: cloud.id,
       async run(prompt, abortSignal) {
         const { output } = await generateText({
-          model, system: SYSTEM, prompt, abortSignal, maxRetries: 0, maxOutputTokens: 1500,
+          model: cloud.model,
+          providerOptions: cloud.providerOptions,
+          system: SYSTEM,
+          prompt,
+          abortSignal,
+          maxRetries: 0,
+          maxOutputTokens: 2048,
           output: Output.object({ schema: batchSchema }),
         });
         return batchSchema.parse(output);

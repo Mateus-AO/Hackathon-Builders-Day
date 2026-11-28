@@ -1,7 +1,7 @@
 import type { AgentSource } from "@/domain/types";
 import { bridgeConfig, createBridgeProvider } from "./bridge";
 import { demoProvider } from "./demo";
-import { createGatewayProvider } from "./gateway";
+import { createGatewayProvider, resolveCloudModel } from "./gateway";
 import type { AgentProvider } from "./types";
 
 export type ChainLink = { provider: AgentProvider; timeoutMs: number };
@@ -9,7 +9,7 @@ export type ChainLink = { provider: AgentProvider; timeoutMs: number };
 /**
  * Provedores em ordem. Cada passo tenta do primeiro ao último; o passo 2 começa
  * de onde o passo 1 respondeu, para uma ponte que já estourou o tempo não custar
- * outros 8 s. O demo nunca falha, então a cadeia sempre responde.
+ * outros 20 s. O demo nunca falha, então a cadeia sempre responde.
  */
 export class AgentChain {
   private start = 0;
@@ -57,16 +57,16 @@ export type ChainEnv = Record<string, string | undefined>;
  * (cai no demo, com o log dizendo por quê), sem passar pelo Gateway.
  */
 export function createAgentLinks(env: ChainEnv, hasGatewayBudget: () => Promise<boolean>): ChainLink[] {
-  const bridgeTimeout = Number(env.AGENT_BRIDGE_TIMEOUT_MS) || 8000;
+  const bridgeTimeout = Number(env.AGENT_BRIDGE_TIMEOUT_MS) || 20_000;
   const links: ChainLink[] = [];
   for (const name of parseOrder(env.AGENT_PROVIDERS)) {
     if (name === "bridge") {
       const config = bridgeConfig(env);
       if (config) links.push({ provider: createBridgeProvider(config), timeoutMs: bridgeTimeout });
     } else if (name === "gateway") {
-      if (env.VERCEL || env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN) {
-        const model = env.AI_GATEWAY_MODEL?.trim() || undefined;
-        links.push({ provider: createGatewayProvider({ hasBudget: hasGatewayBudget, model }), timeoutMs: 8000 });
+      const cloud = resolveCloudModel(env);
+      if (cloud) {
+        links.push({ provider: createGatewayProvider({ hasBudget: hasGatewayBudget, cloud }), timeoutMs: 10_000 });
       }
     } else {
       links.push({ provider: demoProvider, timeoutMs: 1000 });
