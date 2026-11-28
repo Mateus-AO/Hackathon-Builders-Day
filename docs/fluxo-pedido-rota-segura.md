@@ -2,9 +2,32 @@
 
 Uma mensagem em linguagem livre vira uma rota que desvia de interdições e de trechos de risco.
 
-![Fluxo: do pedido à rota segura](img/fluxo-pedido-rota-segura.png)
+Este documento usa dois diagramas:
 
-Este documento descreve o diagrama acima e liga cada caixa ao código e aos termos do [GLOSSARY.md](../GLOSSARY.md). O diagrama mostra o **modo Passageiro**. O **modo Gestor Público** (Trilha 1, Níveis 2 e 3) entra no fluxo pelas interdições e pelos alertas proativos.
+- **Arquitetura atual:** as camadas do sistema e quem cuida de cada uma. É a referência quando os dois diagramas discordam.
+- **Fluxo do passageiro:** o caminho de um pedido, do canal até a resposta.
+
+Cada etapa abaixo aponta para o código e para os termos do [GLOSSARY.md](../GLOSSARY.md).
+
+## Arquitetura atual
+
+![Arquitetura atual](img/arquitetura-atual.png)
+
+| Camada | O que faz | Dono | Onde fica |
+|---|---|---|---|
+| **1. Passageiro** | Web app e WhatsApp (WAHA). Recebe pedidos como "Quero ir da Tijuca pro Centro". | Ryan (web), Mateus (WAHA) | `apps/web/src/app`, webhook `/api/channels/whatsapp/webhook` |
+| **2. Gestor Público** | Painel do gestor. Mostra as chegadas previstas e registra eventos. | Ryan | `apps/web/src/app` |
+| **API Orchestrator (Next.js)** | **Agente de IA:** extrai origem e destino do texto livre. **Triagem de eventos (IA):** sugere alertas, e o gestor aprova. | Mateus | `apps/web/src/app/api`, `apps/web/src/lib/agent` |
+| **Motor de rotas** | Grafo GTFS do Rio em memória (ônibus, metrô e VLT), com pesos ajustados por sinais em tempo real. | Fraga | `apps/web/src/lib/routing` |
+| ↳ Previsões de chegada (ETA) | Modelo do Theo. Também gera os CSVs obrigatórios da Trilha 1. | Theo | `apps/model` |
+| ↳ Interdições e risco | Eventos aprovados pelo gestor. | Mateus (triagem), Fraga (uso no grafo) | `apps/web/src/signals` |
+| **Resposta** | Mais rápida, mais barata e mais segura, cada uma com justificativa e mapa, na web ou no WhatsApp. Alertas aprovados avisam os passageiros afetados. | Ryan | `apps/web/src/components` |
+
+O passageiro e o gestor entram pelo mesmo orquestrador. O gestor não muda o motor de rotas diretamente: um evento aprovado vira sinal (`blocked`, `riskScore`, `reasons`) no `TransitSignalProvider`, e o motor desvia dele no próximo pedido.
+
+## Fluxo do passageiro
+
+![Fluxo: do pedido à rota segura](img/fluxo-pedido-rota-segura.png)
 
 ## Visão geral
 
@@ -111,21 +134,24 @@ Quando uma interdição grave ou um evento aprovado pelo operador afeta uma linh
 
 A seta tracejada no diagrama sai dos dados. No produto, um alerta só sai depois da **triagem do operador** no modo Gestor Público: o evento é detectado ou registrado (`eventos.csv`), a IA classifica e o operador aprova, edita ou rejeita (`decisoes.csv`). O evento aprovado também passa a bloquear o trecho no roteamento.
 
-## Diferenças entre o diagrama e o repositório
+## Diferenças entre os diagramas e o repositório
 
-| Ponto | Diagrama | Repositório |
+A arquitetura atual já resolve três pontos do fluxo do passageiro: o modo Gestor Público aparece, o modelo do Theo é de previsão de chegada, e "Zueverton" saiu da lista de pessoas. Ainda falta alinhar:
+
+| Ponto | Diagramas | Repositório hoje (`main`) |
 |---|---|---|
-| Áudio no WhatsApp | Aceita áudio | Transcrição de áudio está fora do MVP ([ADR 0003](adr/0003-waha-whatsapp-channel.md)) |
-| Modelo do Theo | "Modelo: Theo", ao lado do modelo de risco | O modelo do Theo prevê a **chegada dos ônibus** (ETA e atraso) e gera os CSVs obrigatórios da Trilha 1. Risco e interdições vêm de outras fontes, juntadas pelo `TransitSignalProvider` |
-| Dados de risco e interdição | Dados da prefeitura | Hoje são zonas simuladas (`Simulado:`) até o serviço remoto entrar |
-| Modo Gestor Público | Não aparece | Faz parte da Trilha 1 (Níveis 2 e 3): acompanha chegadas, registra eventos e aprova os alertas |
-| Time do backend | "Lucas e Zueverton" | O `AGENTS.md` lista Fraga (Lucas) no motor de rotas e Mateus no agente, API, WAHA e deploy. Zueverton não aparece no repositório |
+| Origem do risco | O fluxo do passageiro tem um **mapa de risco** próprio (ocorrências por trecho e horário). A arquitetura atual diz só "eventos aprovados pelo gestor". | O `TransitSignalProvider` aceita qualquer fonte de `riskScore`. Falta decidir se o histórico de desvios por violência entra como mapa de risco ou como evento do gestor. |
+| Dados de interdição e risco | Dados reais e eventos aprovados | Ainda são zonas simuladas em `signals/samples.ts` (todo motivo começa com `Simulado:`). O painel do gestor e a triagem ainda não estão na `main`. |
+| ETA no motor | ETA do Theo dentro do motor de rotas | O motor já soma `delaySeconds` dos sinais, mas `apps/model` ainda não existe na `main`. |
+| Agente de IA e API | Camada do orquestrador | `apps/web/src/lib/agent` e as rotas de `apps/web/src/app/api` ainda não existem na `main`. Hoje só o motor de rotas e os sinais estão prontos. |
+| Áudio no WhatsApp | O fluxo do passageiro aceita áudio | Transcrição de áudio está fora do MVP ([ADR 0003](adr/0003-waha-whatsapp-channel.md)). |
+| Dono do WAHA | Não aparece | O [ADR 0003](adr/0003-waha-whatsapp-channel.md) ainda pede para confirmar com o Mateus quem cuida do WAHA. |
 
 ## Quem faz o quê
 
 | Pessoa | Frente | Caixas do diagrama |
 |---|---|---|
-| Mateus (lead) | Agente de IA, API, webhook WAHA, deploy | Agente de IA, resposta no canal, alertas proativos |
-| Fraga (Lucas) | Grafo GTFS e motor de rotas | Motor de rotas, GTFS |
-| Theo | Previsão de chegada dos ônibus e CSVs da Trilha 1 | Sinais de atraso no modelo de risco e interdições |
-| Ryan | Frontend (Passageiro e Gestor Público), design, pitch e pesquisa | Site/app, resposta no app, mapa |
+| Mateus (lead) | Agente de IA, triagem de eventos, API, webhook WAHA, deploy | API Orchestrator, alertas proativos |
+| Fraga (Lucas) | Grafo GTFS e motor de rotas | Motor de rotas, grafo GTFS |
+| Theo | Previsão de chegada dos ônibus e CSVs da Trilha 1 | Previsões de chegada (ETA) |
+| Ryan | Frontend (Passageiro e Gestor Público), design, pitch e pesquisa | Passageiro, painel do gestor, resposta (rotas e mapa) |
