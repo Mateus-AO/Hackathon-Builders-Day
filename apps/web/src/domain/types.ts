@@ -146,3 +146,53 @@ export type ChatResponse = {
   avoidedClosures: AvoidedClosureInfo[];
   sources: { agent: AgentSource; signals: TransitSignalProvider["source"] };
 };
+
+/** Tipos de evento da Trilha 1. `interdicao` só existe por cadastro manual do operador. */
+export type EventKind = "atraso" | "viagem_nao_saiu" | "desvio" | "comboio" | "buraco" | "interdicao";
+
+/** Candidato a evento, com evidência. Vira uma linha de `eventos.csv`. */
+export type TransitEvent = {
+  id: string;
+  /** ISO 8601 UTC. No replay, é o horário simulado. */
+  detectedAt: string;
+  kind: EventKind;
+  line: string;
+  vehicleId?: string;
+  stopId?: string;
+  description: string;
+  evidence: string;
+  /** De 0 a 1. */
+  confidence: number;
+  /** Regra, modelo ou `manual`. */
+  detector: string;
+  /** Onde foi, para o mapa e para uma eventual interdição. */
+  location?: LatLng;
+};
+
+export type TriageRecommendation = "avisar" | "nao_avisar";
+
+export type EventTriage = {
+  evaluatedAt: string;
+  /** Modelo que triou; `regra-triagem-v1` quando nenhum modelo respondeu. */
+  model: string;
+  confidence: number;
+  recommendation: TriageRecommendation;
+  /** Vazio quando a recomendação é não avisar. */
+  suggestedText: string;
+  justification: string;
+};
+
+/** O que o operador fez com a recomendação da IA. */
+export type HumanVerdict = "aceitou" | "ajustou" | "rejeitou";
+
+export type EventDecision = {
+  verdict: HumanVerdict;
+  operator: string;
+  decidedAt: string;
+  /** Aviso publicado ao passageiro. Vazio: nada foi publicado. */
+  finalText: string;
+  /** Interdição criada por esta decisão. */
+  closureId?: string;
+};
+
+export type EventRecord = { event: TransitEvent; triage: EventTriage; decision?: EventDecision };
