@@ -51,6 +51,17 @@ describe("handleChatMessage", () => {
     expect(response.request?.destination.name).toBe("Centro");
   });
 
+  it.each([
+    ["quanto tempo demora pra chegar no Maracanã saindo da Tijuca", "Maracanã"],
+    ["quanto tempo demora pra chegar na Lapa saindo da Tijuca", "Lapa"],
+    ["quanto tempo demora pra ir pro Centro saindo da Tijuca", "Centro"],
+  ])("drops the movement verb from the destination in '%s'", async (text, destination) => {
+    const response = await handleChatMessage(msg(text), deps());
+    expect(response.status).toBe("routes");
+    expect(response.request?.origin.name).toBe("Tijuca");
+    expect(response.request?.destination.name).toBe(destination);
+  });
+
   it("asks for the origin and remembers the destination for the next message", async () => {
     const d = deps();
     const first = await handleChatMessage(msg("quero ir pra Lapa"), d);
