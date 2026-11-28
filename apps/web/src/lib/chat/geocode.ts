@@ -159,14 +159,16 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
   return async (query: string, signal?: AbortSignal): Promise<Place | undefined> => {
     const trimmed = query.trim();
     const key = normalizePlaceName(trimmed);
-    if (key.length < 2) return undefined;
+    if (key.length < 3) return undefined;
     if (signal?.aborted) return undefined;
 
     const cached = readCache(key);
     if (cached.hit) return cached.place;
 
-    const existing = inFlight.get(key);
-    if (existing) return existing;
+    if (!signal) {
+      const existing = inFlight.get(key);
+      if (existing) return existing;
+    }
 
     const request = enqueue(async () => {
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -177,6 +179,7 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
           accept: "application/json",
         },
         signal: combinedSignal,
+        cache: "no-store",
       });
       if (!response.ok) {
         log?.(`geocoding nominatim http ${response.status}`);
@@ -198,10 +201,10 @@ export function createNominatimGeocoder(options: NominatimOptions = {}): PlaceGe
         return undefined;
       })
       .finally(() => {
-        inFlight.delete(key);
+        if (!signal && inFlight.get(key) === request) inFlight.delete(key);
       });
 
-    inFlight.set(key, request);
+    if (!signal) inFlight.set(key, request);
     return request;
   };
 }

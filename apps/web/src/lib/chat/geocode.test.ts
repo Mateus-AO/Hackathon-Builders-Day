@@ -237,6 +237,7 @@ describe("createNominatimGeocoder", () => {
     expect(await geocode("   ")).toBeUndefined();
     expect(await geocode("a")).toBeUndefined();
     expect(await geocode(" o ")).toBeUndefined();
+    expect(await geocode("oi")).toBeUndefined();
     expect(fetches).toBe(0);
   });
 
