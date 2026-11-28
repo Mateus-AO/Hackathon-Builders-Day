@@ -1,839 +1,780 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Closure, EventKind, EventRecord, LatLng, SegmentMode } from "@/domain/types";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { Closure, EventKind, EventRecord, SegmentMode } from "@/domain/types";
 import { KoeLogo } from "../koe/logo";
-import { api, ApiError, demoIso, fmtClock, isReplay, isRule, KIND, rioTime, type Alert, type DecisionInput, type ReplayWindow } from "./api";
-import { GestorMap } from "./map";
+import {
+  ApiError,
+  createClosure,
+  createEvent,
+  decideEvent,
+  detectEvents,
+  endClosure,
+  listAlerts,
+  listClosures,
+  listEvents,
+  type DetectResult,
+  type PublishedAlert,
+  type ReplayWindow,
+} from "./api";
+import {
+  adjustPrefill,
+  buildClosureBody,
+  buildDecisionBody,
+  buildManualEventBody,
+  CLOSURE_KIND_LABEL,
+  DEFAULT_RADIUS_METERS,
+  EVENT_KINDS,
+  evidenceToRio,
+  formatRio,
+  formatRioClock,
+  initialDecisionDraft,
+  isReplayEvent,
+  KIND_LABEL,
+  MAX_RADIUS_METERS,
+  MODE_LABEL,
+  percent,
+  previewFinalText,
+  replaySteps,
+  RIO_PRESETS,
+  SEGMENT_MODES,
+  triageSource,
+  VERDICT_LABEL,
+  type ClosureDraft,
+  type DecisionDraft,
+  type ManualEventDraft,
+  type StandaloneClosureDraft,
+} from "./format";
 
-export type MapShape = { line: string; headsign: string; points: [number, number][] };
-export type LineStop = { line: string; id: string; name: string; location: LatLng };
+const TOKEN_KEY = "koe-gestor-token";
+const OPERATOR_KEY = "koe-gestor-operator";
+const THEME_KEY = "koe-gestor-theme";
+const DEFAULT_OPERATOR = "Operador";
+const POLL_MS = 15_000;
+const SOURCE = "SMTR, Prefeitura do Rio de Janeiro";
 
-type Theme = "claro" | "escuro" | "sistema";
-type Settings = { operator: string; token: string; theme: Theme; minConf: number; minDelay: number; speed: number; lines: string[] };
-const DEFAULTS: Settings = { operator: "", token: "", theme: "claro", minConf: 0, minDelay: 3, speed: 10, lines: ["483", "557"] };
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
+/** Roda uma escrita com o token salvo; 401 acende o aviso do token no topo. */
+type Perform = <T>(fn: (token: string) => Promise<T>) => Promise<Outcome<T>>;
 
-const PAGES = [
-  { id: "visao-geral", label: "Visão geral", group: "Operação" },
-  { id: "triagem", label: "Triagem", group: "Operação" },
-  { id: "mapa", label: "Mapa", group: "Operação" },
-  { id: "atrasos", label: "Atrasos", group: "Operação" },
-  { id: "avisos", label: "Avisos", group: "Comunicação" },
-  { id: "decisoes", label: "Decisões", group: "Comunicação" },
-  { id: "configuracoes", label: "Configurações", group: "Sistema" },
-] as const;
-type PageId = (typeof PAGES)[number]["id"];
-
-const ICONS: Record<PageId, string> = {
-  "visao-geral": "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
-  triagem: "M4 6h16M4 12h10M4 18h6M15 17l2 2 4-4",
-  mapa: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",
-  atrasos: "M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9v4l2.5 2.5M9 2h6",
-  avisos: "M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8",
-  decisoes: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5",
-  configuracoes: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
-};
-
-const Icon = ({ d, size = 20 }: { d: string; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
-const LineBadge = ({ line }: { line: string }) => <span className={`g-badge ${line === "557" ? "l557" : ""}`}>{line || "—"}</span>;
-const pct = (n: number) => `${Math.round(n * 100)}%`;
-const START = 10 * 3600 + 20 * 60;
-const END = 11 * 3600 + 30 * 60;
-
-/** A evidência do detector traz horários em UTC (`13:59:04Z`); mostra no horário do Rio. */
-const rioEvidence = (text: string) =>
-  text.replace(/\b(\d{2}):(\d{2}):(\d{2})Z\b/g, (_, h: string, m: string, s: string) => `${String((Number(h) + 21) % 24).padStart(2, "0")}:${m}:${s}`);
-
-/** Quando o evento aconteceu: horário simulado do replay ou hora real do cadastro. */
-const whenLabel = (r: EventRecord) => `${rioTime(r.event.detectedAt)}${isReplay(r) ? "" : " · hora real"}`;
-
-function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
-  const [s, setS] = useState<Settings>(DEFAULTS);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("koe-gestor");
-      if (raw) setS({ ...DEFAULTS, ...(JSON.parse(raw) as Partial<Settings>) });
-    } catch {
-      /* configuração salva corrompida: segue com o padrão */
-    }
-  }, []);
-  return [
-    s,
-    (patch) =>
-      setS((prev) => {
-        const next = { ...prev, ...patch };
-        try {
-          localStorage.setItem("koe-gestor", JSON.stringify(next));
-        } catch {
-          /* sem localStorage: vale só nesta aba */
-        }
-        return next;
-      }),
-  ];
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeStorage(key: string, value: string) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* navegador sem storage: o valor vale só nesta aba */
+  }
 }
 
-function usePage(): PageId {
-  const [page, setPage] = useState<PageId>("visao-geral");
-  useEffect(() => {
-    const read = () => {
-      const h = location.hash.slice(1);
-      setPage(PAGES.some((p) => p.id === h) ? (h as PageId) : "visao-geral");
-      window.scrollTo(0, 0);
-    };
-    read();
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
-  }, []);
-  return page;
+function initialDark(): boolean {
+  const own = readStorage(THEME_KEY);
+  if (own) return own === "dark";
+  try {
+    const koe = JSON.parse(readStorage("koe-settings") ?? "null") as { on?: { dark?: boolean } } | null;
+    return Boolean(koe?.on?.dark);
+  } catch {
+    return false;
+  }
 }
 
-/** Três pontos espalhados da linha, para as previsões de exemplo. */
-function pickStops(stops: LineStop[], line: string): string[] {
-  const all = stops.filter((s) => s.line === line);
-  return [0.25, 0.5, 0.8].flatMap((f) => all[Math.floor(f * all.length)]?.name ?? []);
-}
+export function GestorApp() {
+  const [token, setToken] = useState("");
+  const [operator, setOperator] = useState(DEFAULT_OPERATOR);
+  const [dark, setDark] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const tokenInput = useRef<HTMLInputElement>(null);
 
-/* ---------- Previsões de chegada (simuladas até o modelo de ETA entrar) ---------- */
-const DELAYS = [1, 6, 0, 11, 0, 2, 8, 0, 1, 14, 0, 2];
-type Arrival = { line: string; stop: string; vehicle: string; sched: number; pred: number; delay: number };
-function arrivals(t: number, lines: string[], stops: LineStop[]): Arrival[] {
-  const rows: Arrival[] = [];
-  for (const line of lines)
-    pickStops(stops, line).forEach((stop, si) => {
-      for (let i = 0; i < 12; i++) {
-        const sched = START + i * 480 + si * 600;
-        const delay = (DELAYS[(i * 5 + si * 7 + (line === "557" ? 3 : 0)) % DELAYS.length] ?? 0) * 60;
-        const pred = sched + delay;
-        if (pred >= t - 30 && pred <= t + 1800) rows.push({ line, stop, vehicle: (line === "483" ? "C475" : "D132") + String(i + 3).padStart(2, "0"), sched, pred, delay });
-      }
-    });
-  return rows;
-}
-
-export function GestorApp({ shapes, stops }: { shapes: MapShape[]; stops: LineStop[] }) {
-  const page = usePage();
-  const [settings, set] = useSettings();
-  const [records, setRecords] = useState<EventRecord[]>([]);
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [closures, setClosures] = useState<Closure[]>([]);
+  const [events, setEvents] = useState<EventRecord[] | null>(null);
   const [replay, setReplay] = useState<ReplayWindow | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [t, setT] = useState(11 * 3600);
-  const [playing, setPlaying] = useState(true);
-  const [toast, setToast] = useState("");
-  const [busy, setBusy] = useState("");
-  const [sel, setSel] = useState<string | null>(null);
-  const [dialog, setDialog] = useState(false);
+  const [closures, setClosures] = useState<Closure[] | null>(null);
+  const [alerts, setAlerts] = useState<PublishedAlert[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const [ev, al, cl] = await Promise.all([api.events(), api.alerts(), api.closures()]);
-      setRecords(ev.events);
-      setReplay(ev.replay);
-      setAlerts(al.alerts);
-      setClosures(cl.closures);
-      setLoadError("");
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "Falha ao carregar");
-    }
+  useEffect(() => {
+    setToken(readStorage(TOKEN_KEY) ?? "");
+    setOperator(readStorage(OPERATOR_KEY) || DEFAULT_OPERATOR);
+    setDark(initialDark());
   }, []);
 
   useEffect(() => {
-    void load();
-    const id = setInterval(() => void load(), 10000);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
+
+  const refresh = useCallback(async () => {
+    const [ev, cl, al] = await Promise.allSettled([listEvents(), listClosures(), listAlerts()]);
+    if (ev.status === "fulfilled") {
+      setEvents(ev.value.events);
+      setReplay(ev.value.replay);
+    }
+    if (cl.status === "fulfilled") setClosures(cl.value.closures);
+    if (al.status === "fulfilled") setAlerts(al.value.alerts);
+    const failed = [ev, cl, al].find((r) => r.status === "rejected");
+    setLoadError(failed ? `Falha ao atualizar: ${failed.reason instanceof Error ? failed.reason.message : String(failed.reason)}` : null);
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const id = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(id);
-  }, [load]);
+  }, [refresh]);
 
-  useEffect(() => {
-    if (!playing) return;
-    const id = setInterval(() => setT((v) => Math.min(END, v + settings.speed)), 1000);
-    return () => clearInterval(id);
-  }, [playing, settings.speed]);
-  useEffect(() => {
-    if (t >= END) setPlaying(false);
-  }, [t]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(""), 3600);
-    return () => clearTimeout(id);
-  }, [toast]);
-
-  const operator = settings.operator.trim() || "operador";
-  const fail = (e: unknown) =>
-    setToast(e instanceof ApiError && e.status === 401 ? "O servidor pediu o token do gestor. Coloque em Configurações." : e instanceof Error ? e.message : "Algo deu errado");
-
-  const pending = useMemo(
-    () => records.filter((r) => !r.decision && r.event.confidence >= settings.minConf && (!r.event.line || settings.lines.includes(r.event.line) || !isReplay(r))).sort((a, b) => b.event.confidence - a.event.confidence),
-    [records, settings.minConf, settings.lines],
+  const perform: Perform = useCallback(
+    async (fn) => {
+      try {
+        const value = await fn(token.trim());
+        setAuthError(null);
+        return { ok: true, value };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          setAuthError(error.message);
+          tokenInput.current?.focus();
+          return { ok: false, error: "Token recusado (401). Veja o aviso no topo." };
+        }
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    [token],
   );
-  const decided = useMemo(() => records.filter((r) => r.decision).sort((a, b) => (b.decision?.decidedAt ?? "").localeCompare(a.decision?.decidedAt ?? "")), [records]);
-  const hidden = records.filter((r) => !r.decision).length - pending.length;
-  const selected = pending.find((r) => r.event.id === sel) ?? pending[0];
-  const arr = useMemo(() => arrivals(t, settings.lines, stops), [t, settings.lines, stops]);
-  const late = arr.filter((a) => a.delay >= settings.minDelay * 60).sort((a, b) => b.delay - a.delay);
-  const onTime = arr.length ? (arr.length - late.length) / arr.length : 1;
 
-  async function detect() {
-    setBusy("detect");
-    try {
-      const results = await Promise.all(settings.lines.map((line) => api.detect(line, demoIso(t), settings.token)));
-      const found = results.flatMap((r) => r.events).filter((r) => !r.decision).length;
-      await load();
-      setToast(found ? `${found} evento(s) detectado(s) às ${fmtClock(t)} do replay e triados.` : `Nada novo às ${fmtClock(t)} do replay.`);
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function decide(r: EventRecord, input: Omit<DecisionInput, "operator">) {
-    setBusy("decide");
-    try {
-      const { record } = await api.decide(r.event.id, { ...input, operator }, settings.token);
-      await load();
-      setSel(null);
-      setToast(record.decision?.finalText ? (record.decision.closureId ? "Aviso publicado e trecho fora do roteamento." : "Aviso publicado para os passageiros.") : "Decisão registrada. Nada foi publicado.");
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function addEvent(kind: EventKind, line: string, description: string, stop?: LineStop) {
-    setBusy("add");
-    try {
-      const { record } = await api.addEvent({ kind, line, description, ...(stop && { stopId: stop.id, location: stop.location }) }, settings.token);
-      setDialog(false);
-      await load();
-      setSel(record.event.id);
-      location.hash = "triagem";
-      setToast("Evento registrado e triado. Está na fila.");
-    } catch (e) {
-      fail(e);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function endClosure(id: string) {
-    try {
-      await api.endClosure(id, settings.token);
-      await load();
-      setToast("Interdição encerrada. O roteamento volta a usar o trecho.");
-    } catch (e) {
-      fail(e);
-    }
-  }
-
-  const groups = [...new Set(PAGES.map((p) => p.group))];
-  const count: Partial<Record<PageId, number>> = { triagem: pending.length, avisos: alerts.length };
+  const hasReplay = (events ?? []).some((r) => isReplayEvent(r.event)) || (alerts ?? []).some((a) => a.replayAt);
 
   return (
-    <div className="g-root" data-theme={settings.theme}>
-      <header className="g-top">
-        <a className="g-logo" href="#visao-geral">
-          <KoeLogo height={30} />
-          <small>
-            Gestor Público
-            <br />
-            Prefeitura do Rio
-          </small>
-        </a>
-        <div className="g-clock">
-          <div>
-            <div className="lbl">Horário da demo · replay de 21/11/2026</div>
-            <div className="t">{fmtClock(t, true)}</div>
+    <div className="g-shell">
+      <header className="g-header">
+        <div className="g-header-row">
+          <div className="g-brand">
+            <KoeLogo height={34} />
+            <div>
+              <h1>Gestor Público</h1>
+              <p>Monitor Inteligente da Mobilidade</p>
+            </div>
           </div>
-          <span className="g-pill replay">REPLAY</span>
-          <div className="g-prog" title="Janela do replay, de 10:20 a 11:30">
-            <i style={{ width: `${((t - START) / (END - START)) * 100}%` }} />
-          </div>
-          <button className="g-cbtn" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pausar o replay" : "Continuar o replay"}>
-            {playing ? "❚❚" : "▶"}
-          </button>
+          <nav className="g-header-actions" aria-label="Navegação">
+            <button type="button" className="g-ghost" onClick={() => { setDark(!dark); writeStorage(THEME_KEY, dark ? "light" : "dark"); }}>
+              {dark ? "Tema claro" : "Tema escuro"}
+            </button>
+            <Link className="g-ghost" href="/">← Modo Passageiro</Link>
+          </nav>
         </div>
-        <div className="g-user">
-          <a className="g-bell" href="#triagem" aria-label={`${pending.length} eventos aguardando decisão`}>
-            <Icon d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" />
-            {pending.length > 0 && <b>{pending.length}</b>}
-          </a>
-          <span className="name">{operator}</span>
-          <span className="g-av" aria-hidden="true">
-            {operator[0]?.toUpperCase()}
-          </span>
+        <div className="g-header-meta">
+          <span className="g-source">Dados: <strong>{SOURCE}</strong></span>
+          {hasReplay && (
+            <span className="g-replay-pill" role="status">
+              <strong>Replay</strong> Horário simulado: GPS gravado de sáb., 21/11/2026. Horas reais vêm marcadas como “hora real”.
+            </span>
+          )}
         </div>
       </header>
 
-      <div className="g-shell">
-        <nav className="g-side" aria-label="Seções">
-          {groups.map((g) => (
-            <div key={g} className="g-navgroup">
-              <span className="grp">{g}</span>
-              {PAGES.filter((p) => p.group === g).map((p) => (
-                <a key={p.id} href={`#${p.id}`} aria-current={page === p.id ? "page" : undefined}>
-                  <Icon d={ICONS[p.id]} />
-                  {p.label}
-                  {!!count[p.id] && <span className={`c ${p.id === "avisos" ? "b" : ""}`}>{count[p.id]}</span>}
-                </a>
-              ))}
-            </div>
-          ))}
-          <div className="foot">
-            Linhas monitoradas: {settings.lines.join(", ")}
-            <br />
-            GPS: SMTR, Prefeitura do Rio de Janeiro
-          </div>
-        </nav>
+      <section className="g-auth" aria-label="Operador">
+        <label className="g-field">
+          <span>Token do gestor (GESTOR_TOKEN)</span>
+          <input
+            ref={tokenInput}
+            type="password"
+            autoComplete="off"
+            placeholder="Cole o token para aprovar e cadastrar"
+            value={token}
+            onChange={(e) => { setToken(e.target.value); writeStorage(TOKEN_KEY, e.target.value.trim()); }}
+          />
+        </label>
+        <label className="g-field narrow">
+          <span>Operador</span>
+          <input
+            value={operator}
+            maxLength={60}
+            onChange={(e) => { setOperator(e.target.value); writeStorage(OPERATOR_KEY, e.target.value.trim()); }}
+          />
+        </label>
+        <p className="g-auth-note">
+          Salvo só neste navegador. Leitura é aberta; cadastrar, decidir e interditar exigem o token.
+        </p>
+        {authError && (
+          <p className="g-banner bad" role="alert">
+            <strong>Acesso negado (401).</strong> {authError}. Cole o <code>GESTOR_TOKEN</code> configurado no servidor no campo acima e tente de novo.
+          </p>
+        )}
+      </section>
 
-        <main className="g-page">
-          {loadError && <p className="g-banner">Não consegui falar com a API: {loadError}. Tento de novo a cada 10 s.</p>}
+      {loadError && <p className="g-banner bad g-wide" role="alert">{loadError}</p>}
 
-          {page === "visao-geral" && (
-            <>
-              <PageHead title={`Olá, ${operator}`} sub="Resumo da operação no horário da demo." action={<a className="g-btn pri" href="#triagem">Ir para a triagem</a>} />
-              <div className="g-kpis">
-                <a className="g-kpi hot" href="#triagem"><b>{pending.length}</b><span>aguardando sua decisão</span></a>
-                <a className="g-kpi" href="#avisos"><b>{alerts.length}</b><span>avisos publicados</span></a>
-                <a className="g-kpi" href="#mapa"><b>{closures.length}</b><span>interdições no roteamento</span></a>
-                <a className="g-kpi" href="#atrasos"><b>{pct(onTime)}</b><span>chegadas no horário (30 min, simulado)</span></a>
-              </div>
-              <div className="g-2">
-                <Card title="Próximas decisões" link={["#triagem", "ver fila completa"]}>
-                  <Queue items={pending.slice(0, 3)} link />
-                </Card>
-                <Card title="Mapa de ocorrências" link={["#mapa", "abrir mapa"]}>
-                  <GestorMap shapes={shapes} records={records} closures={closures} height={280} />
-                </Card>
-              </div>
-              <div className="g-2">
-                <Card title="Últimas decisões" link={["#decisoes", "histórico"]}>
-                  <DecisionTable items={decided.slice(0, 4)} compact />
-                </Card>
-                <Card title="Piores atrasos agora" link={["#atrasos", "ver atrasos"]} tag="Simulado">
-                  <ArrivalTable items={late.slice(0, 4)} t={t} compact />
-                </Card>
-              </div>
-            </>
-          )}
+      <main className="g-grid">
+        <div className="g-col">
+          <DetectPanel replay={replay} perform={perform} onDone={refresh} />
+          <ManualEventPanel perform={perform} onDone={refresh} />
+          <EventQueue events={events} operator={operator} perform={perform} onDone={refresh} />
+        </div>
+        <div className="g-col">
+          <ClosuresPanel closures={closures} operator={operator} perform={perform} onDone={refresh} />
+          <AlertsPanel alerts={alerts} />
+          <CsvPanel />
+        </div>
+      </main>
 
-          {page === "triagem" && (
-            <>
-              <PageHead
-                crumb="Operação"
-                title="Triagem"
-                sub="A IA sugere, você decide. Cada decisão vai para o decisoes.csv."
-                action={
-                  <div className="g-acts">
-                    <button className="g-btn sec" onClick={() => setDialog(true)}>+ Registrar evento</button>
-                    <button className="g-btn pri" onClick={() => void detect()} disabled={busy === "detect"}>
-                      {busy === "detect" ? "Detectando e triando…" : `Rodar detector às ${fmtClock(t)}`}
-                    </button>
-                  </div>
-                }
-              />
-              <div className="g-tri">
-                <Card title="Fila" tag={`${pending.length} aguardando${hidden > 0 ? ` · ${hidden} abaixo do filtro` : ""}`}>
-                  <Queue items={pending} selected={selected?.event.id} onPick={setSel} />
-                </Card>
-                {selected ? (
-                  <Decision key={selected.event.id} r={selected} operator={operator} busy={busy === "decide"} onDecide={(input) => void decide(selected, input)} />
-                ) : (
-                  <div className="g-card g-empty big">
-                    <h2>Tudo decidido</h2>
-                    Rode o detector no horário da demo ou registre um evento.
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-
-          {page === "mapa" && (
-            <>
-              <PageHead crumb="Operação" title="Mapa de ocorrências" sub="Traçados das linhas do replay, eventos e interdições ativas." />
-              <div className="g-2">
-                <div className="g-card">
-                  <GestorMap shapes={shapes} records={records} closures={closures} height={520} />
-                  <div className="g-legend">
-                    <span><i style={{ background: "#ff6f59" }} />aguardando decisão</span>
-                    <span><i style={{ background: "#3e3efa" }} />aviso publicado</span>
-                    <span><i style={{ background: "#94a3b8" }} />sem aviso</span>
-                    <span><i className="ring" />interdição</span>
-                  </div>
-                </div>
-                <Card title="Interdições ativas">
-                  {closures.length ? (
-                    closures.map((c) => (
-                      <div className="g-alrow" key={c.id}>
-                        <div style={{ flex: 1 }}>
-                          <b>{c.kind === "operator" ? "Aprovada pelo gestor" : "Prevista"}</b>
-                          {c.zone && <> · raio {c.zone.radiusMeters} m</>}
-                          <br />
-                          {c.reason}
-                          <br />
-                          <span className="g-mute">{c.approvedBy ? `por ${c.approvedBy} · ` : ""}{rioTime(c.createdAt)} (hora real)</span>
-                        </div>
-                        <button className="g-btn ghost sm" onClick={() => void endClosure(c.id)}>Encerrar</button>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="g-empty">Nenhuma interdição ativa. Crie uma ao aprovar um evento na Triagem.</div>
-                  )}
-                </Card>
-              </div>
-            </>
-          )}
-
-          {page === "atrasos" && (
-            <>
-              <PageHead crumb="Operação" title="Onde está atrasando agora" sub={`Próximos 30 min do horário da demo. Só aparece atraso de ${settings.minDelay} min ou mais.`} />
-              <p className="g-sim"><strong>Simulado</strong>Os pontos são da linha, mas horários e atrasos são de exemplo até o modelo de previsão de chegada entrar.</p>
-              <div className="g-lines">
-                {settings.lines.map((l) => {
-                  const rs = arr.filter((a) => a.line === l);
-                  const ls = late.filter((a) => a.line === l);
-                  const p = rs.length ? (rs.length - ls.length) / rs.length : 1;
-                  return (
-                    <div className="g-card" key={l}>
-                      <div className="g-head"><LineBadge line={l} /><span className="g-mute">{rs.length} chegadas em 30 min</span></div>
-                      <b className="g-big">{pct(p)}</b> <span className="g-mute">no horário</span>
-                      <div className="g-meter"><i style={{ width: pct(p) }} /></div>
-                      <span className="g-mute">{ls[0] ? `Pior atraso: +${Math.round(ls[0].delay / 60)} min em ${ls[0].stop}` : "Sem atrasos relevantes"}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <Card title="Chegadas atrasadas" tag={`${late.length} acima de ${settings.minDelay} min`}>
-                <ArrivalTable items={late} t={t} />
-              </Card>
-            </>
-          )}
-
-          {page === "avisos" && (
-            <>
-              <PageHead crumb="Comunicação" title="Avisos publicados" sub="O que o passageiro vê agora no app e no WhatsApp." />
-              <div className="g-2">
-                <Card title="Publicados">
-                  {alerts.length ? (
-                    alerts.map((a) => (
-                      <div className="g-alrow" key={a.eventId}>
-                        <LineBadge line={a.line} />
-                        <div style={{ flex: 1 }}>
-                          <b>{KIND[a.kind]}</b>
-                          <br />
-                          {a.text}
-                          <br />
-                          <span className="g-mute">
-                            Publicado às {rioTime(a.publishedAt)} (hora real){a.replayAt ? ` · evento das ${rioTime(a.replayAt)} do replay` : ""}
-                          </span>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="g-empty">Nenhum aviso publicado. Aprove um evento na <a href="#triagem">Triagem</a>.</div>
-                  )}
-                </Card>
-                <Card title="Como o passageiro vê" tag="app koé">
-                  <div className="g-phone">
-                    <header>Agora na cidade</header>
-                    {alerts.length ? (
-                      alerts.slice(0, 4).map((a) => (
-                        <div className="al" key={a.eventId}>
-                          <span className="k"><span className="dot" />{KIND[a.kind].toUpperCase()}{a.line ? ` · LINHA ${a.line}` : ""}</span>
-                          {a.text}
-                          <span className="by">Publicado às {rioTime(a.publishedAt)} pela Prefeitura</span>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="none">Nenhum aviso agora. Quando você aprovar um, ele aparece aqui.</p>
-                    )}
-                  </div>
-                </Card>
-              </div>
-            </>
-          )}
-
-          {page === "decisoes" && (
-            <>
-              <PageHead
-                crumb="Comunicação"
-                title="Decisões"
-                sub="Histórico que vira o decisoes.csv da Trilha 1."
-                action={
-                  <div className="g-acts">
-                    <a className="g-btn sec" href="/api/events/eventos.csv">Baixar eventos.csv</a>
-                    <a className="g-btn pri" href="/api/events/decisoes.csv">Baixar decisoes.csv</a>
-                  </div>
-                }
-              />
-              <div className="g-agree">
-                {(["aceitou", "ajustou", "rejeitou"] as const).map((v) => {
-                  const n = decided.filter((r) => r.decision?.verdict === v).length;
-                  return (
-                    <div className="g-card" key={v}>
-                      <b className="g-big">{n}</b> <span className="g-mute">{decided.length ? pct(n / decided.length) : "0%"}</span>
-                      <br />
-                      <span className={`g-pill ${VERDICT[v][0]}`}>{VERDICT[v][2]}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="g-card">
-                <DecisionTable items={decided} />
-              </div>
-            </>
-          )}
-
-          {page === "configuracoes" && <SettingsPage s={settings} set={set} reset={() => { setT(11 * 3600); setPlaying(true); }} replay={replay} />}
-        </main>
-      </div>
-
-      {dialog && <NewEvent busy={busy === "add"} lines={replay?.lines ?? settings.lines} stops={stops} onClose={() => setDialog(false)} onSubmit={(k, l, d, st) => void addEvent(k, l, d, st)} />}
-      {toast && <div className="g-toast" role="status">{toast}</div>}
+      <footer className="g-footer">
+        Fonte dos dados: {SOURCE}. Detecção sobre GPS gravado (replay); triagem por IA com fallback por regra; toda publicação passa por um humano.
+      </footer>
     </div>
   );
 }
 
-const VERDICT = { aceitou: ["ok", "Aceitou", "Aceitou a sugestão"], ajustou: ["warn", "Ajustou", "Ajustou o texto"], rejeitou: ["bad", "Rejeitou", "Rejeitou"] } as const;
-
-function PageHead({ crumb, title, sub, action }: { crumb?: string; title: string; sub: string; action?: ReactNode }) {
+function Panel({ title, kicker, children, actions }: { title: string; kicker?: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="g-ph">
-      <div>
-        {crumb && <span className="g-crumb">{crumb}</span>}
-        <h1>{title}</h1>
-        <p>{sub}</p>
+    <section className="g-panel">
+      <div className="g-panel-head">
+        <div>
+          {kicker && <p className="g-kicker">{kicker}</p>}
+          <h2>{title}</h2>
+        </div>
+        {actions}
       </div>
-      {action}
-    </div>
-  );
-}
-
-function Card({ title, link, tag, children }: { title: string; link?: [string, string]; tag?: string; children: ReactNode }) {
-  return (
-    <section className="g-card">
-      <div className="g-head">
-        <h2>{title}</h2>
-        {link ? <a href={link[0]} className="g-mute">{link[1]}</a> : tag ? <span className="g-mute">{tag}</span> : null}
-      </div>
-      {link && tag && <p className="g-sim small"><strong>{tag}</strong>previsões de exemplo</p>}
       {children}
     </section>
   );
 }
 
-function Queue({ items, selected, onPick, link }: { items: EventRecord[]; selected?: string; onPick?: (id: string) => void; link?: boolean }) {
-  if (!items.length) return <div className="g-empty">Nada aguardando decisão.</div>;
-  return (
-    <div className="g-queue">
-      {items.map((r) => {
-        const body = (
-          <>
-            <span className="r"><LineBadge line={r.event.line} /><span className="kind">{KIND[r.event.kind]}</span><span className="g-mute" style={{ marginLeft: "auto" }}>{whenLabel(r)}</span></span>
-            <span className="d">{r.event.description}</span>
-            <span className="r">
-              <span className="g-conf"><i style={{ width: pct(r.event.confidence) }} /></span>
-              <span className="g-mute">{pct(r.event.confidence)}</span>
-              <span className={`g-pill ${r.triage.recommendation === "avisar" ? "rec-y" : "rec-n"}`}>{r.triage.recommendation === "avisar" ? "avisar" : "não avisar"}</span>
-            </span>
-          </>
-        );
-        return link ? (
-          <a key={r.event.id} className="g-qi" href="#triagem">{body}</a>
-        ) : (
-          <button key={r.event.id} className="g-qi" aria-current={selected === r.event.id} onClick={() => onPick?.(r.event.id)}>{body}</button>
-        );
-      })}
-    </div>
-  );
+function FormError({ error }: { error: string | null }) {
+  return error ? <p className="g-error" role="alert">{error}</p> : null;
 }
 
-const MODES: [SegmentMode, string][] = [["bus", "Ônibus"], ["metro", "Metrô"], ["vlt", "VLT"], ["walk", "A pé"]];
+/* ---------- Detecção no replay ---------- */
 
-function Decision({ r, operator, busy, onDecide }: { r: EventRecord; operator: string; busy: boolean; onDecide: (input: Omit<DecisionInput, "operator">) => void }) {
-  const { event: e, triage } = r;
-  const avisar = triage.recommendation === "avisar";
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(triage.suggestedText || e.description);
-  const [closure, setClosure] = useState(e.kind === "interdicao" && !!e.location);
-  const [radius, setRadius] = useState(300);
-  const [modes, setModes] = useState<SegmentMode[]>(["bus"]);
-  const rule = isRule(r);
-  const who = rule ? "Regra" : "IA";
-  const clos = closure ? { radiusMeters: radius, modes } : undefined;
+const DETECT_EXPECTED_S = 20;
 
-  return (
-    <section className="g-card g-detail" aria-live="polite">
-      <div className="g-dtitle">
-        <LineBadge line={e.line} />
-        <h2>{KIND[e.kind]}</h2>
-        <span className="g-mute">{e.id} · {isReplay(r) ? `detectado às ${rioTime(e.detectedAt)} do replay` : `registrado às ${rioTime(e.detectedAt)} (hora real)`}</span>
-      </div>
-      <p className="lead">{e.description}</p>
-      <div className="g-boxes">
-        <div className="g-box"><h4>Evidência</h4>{rioEvidence(e.evidence)}</div>
-        <div className="g-box"><h4>Detector</h4>{e.detector}{e.vehicleId && <><br /><span className="g-mute">veículo {e.vehicleId}</span></>}</div>
-        <div className="g-box"><h4>Confiança do detector</h4><b className="g-big">{pct(e.confidence)}</b></div>
-      </div>
-      <div className={`g-ai ${rule ? "rule" : ""}`}>
-        <div className="who">
-          {rule ? <span className="g-pill rec-n">Regra automática</span> : <span className="g-pill brand">Triagem por IA</span>}
-          <span>{triage.model}</span>
-          <span className={`g-pill ${avisar ? "rec-y" : "rec-n"}`}>{who}: {avisar ? "avisar" : "não avisar"}</span>
-          <span className="g-mute">confiança {pct(triage.confidence)}</span>
-        </div>
-        <div><h4>Por quê</h4>{triage.justification}</div>
-        {editing ? (
-          <>
-            <label htmlFor="g-edtext"><h4>Texto para o passageiro</h4></label>
-            <textarea id="g-edtext" maxLength={240} value={text} onChange={(ev) => setText(ev.target.value)} autoFocus />
-            <div className="g-count">{text.length}/240</div>
-          </>
-        ) : triage.suggestedText ? (
-          <div><h4>Aviso sugerido para o passageiro</h4><div className="g-sugg">{triage.suggestedText}</div></div>
-        ) : (
-          <div className="g-box">Sem aviso sugerido. Se quiser avisar mesmo assim, escreva o aviso.</div>
-        )}
-      </div>
-      <div className="g-clos">
-        <label>
-          <input type="checkbox" checked={closure} disabled={!e.location} onChange={(ev) => setClosure(ev.target.checked)} />
-          Também tirar o trecho do roteamento (interdição)
-        </label>
-        {!e.location ? (
-          <span className="g-mute">Este evento não tem local, então não dá para interditar.</span>
-        ) : closure ? (
-          <>
-            <div className="g-range">
-              <input type="range" min={100} max={2000} step={100} value={radius} onChange={(ev) => setRadius(Number(ev.target.value))} aria-label="Raio da interdição" />
-              <b>{radius} m</b>
-            </div>
-            <div className="g-chips">
-              {MODES.map(([k, l]) => (
-                <button key={k} className="g-chip" aria-pressed={modes.includes(k)} onClick={() => setModes(modes.includes(k) ? (modes.length > 1 ? modes.filter((m) => m !== k) : modes) : [...modes, k])}>{l}</button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <span className="g-mute">O motor de rotas passa a desviar desse ponto assim que você publicar.</span>
-        )}
-      </div>
-      <div className="g-acts">
-        {editing ? (
-          <>
-            <button className="g-btn pri" disabled={busy || !text.trim()} onClick={() => onDecide({ verdict: "ajustou", text: text.trim(), closure: clos })}>Publicar aviso ajustado</button>
-            <button className="g-btn sec" onClick={() => setEditing(false)}>Cancelar edição</button>
-          </>
-        ) : avisar ? (
-          <>
-            <button className="g-btn pri" disabled={busy} onClick={() => onDecide({ verdict: "aceitou", closure: clos })}>Aprovar e publicar</button>
-            <button className="g-btn sec" onClick={() => setEditing(true)}>Editar aviso</button>
-            <button className="g-btn ghost" disabled={busy || closure} title={closure ? "Interdição precisa de aviso publicado" : undefined} onClick={() => onDecide({ verdict: "rejeitou" })}>Rejeitar</button>
-          </>
-        ) : (
-          <>
-            <button className="g-btn pri" disabled={busy || closure} onClick={() => onDecide({ verdict: "aceitou" })}>Concordar: não avisar</button>
-            <button className="g-btn sec" onClick={() => setEditing(true)}>Escrever um aviso</button>
-          </>
-        )}
-      </div>
-      <p className="g-mute" style={{ margin: 0 }}>Sua decisão vai para o decisoes.csv como <b>{operator}</b>.</p>
-    </section>
-  );
-}
+function DetectPanel({ replay, perform, onDone }: { replay: ReplayWindow | null; perform: Perform; onDone: () => Promise<void> }) {
+  const steps = useMemo(() => (replay ? replaySteps(replay.from, replay.to) : []), [replay]);
+  const [line, setLine] = useState("483");
+  const [at, setAt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<DetectResult | null>(null);
 
-function DecisionTable({ items, compact }: { items: EventRecord[]; compact?: boolean }) {
-  if (!items.length) return <div className="g-empty">Nenhuma decisão ainda.</div>;
-  return (
-    <div className="g-scroll">
-      <table className="g-table">
-        {!compact && (
-          <thead>
-            <tr><th>Decidido</th><th>Evento</th><th>Recomendação</th><th>Decisão</th><th>Operador</th><th>Texto final</th></tr>
-          </thead>
-        )}
-        <tbody>
-          {items.map((r) => {
-            const d = r.decision!;
-            const v = VERDICT[d.verdict];
-            return (
-              <tr key={r.event.id}>
-                <td className="n">{rioTime(d.decidedAt)}</td>
-                <td><LineBadge line={r.event.line} /> {KIND[r.event.kind]}</td>
-                {!compact && <td>{isRule(r) ? "Regra" : "IA"}: {r.triage.recommendation === "avisar" ? "avisar" : "não avisar"}</td>}
-                <td><span className={`g-pill ${v[0]}`}>{v[1]}</span></td>
-                <td className="g-mute">{d.operator}</td>
-                {!compact && <td className="wrap">{d.finalText || <span className="g-mute">nada publicado</span>}</td>}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ArrivalTable({ items, t, compact }: { items: Arrival[]; t: number; compact?: boolean }) {
-  if (!items.length) return <div className="g-empty">Nenhum atraso relevante agora.</div>;
-  return (
-    <div className="g-scroll">
-      <table className="g-table">
-        {!compact && (
-          <thead>
-            <tr><th>Linha</th><th>Parada</th><th>Veículo</th><th className="n">Previsto</th><th className="n">Programado</th><th>Atraso</th></tr>
-          </thead>
-        )}
-        <tbody>
-          {items.map((a) => {
-            const m = Math.round(a.delay / 60);
-            const em = Math.max(0, Math.round((a.pred - t) / 60));
-            return (
-              <tr key={`${a.line}-${a.stop}-${a.vehicle}`}>
-                <td><LineBadge line={a.line} /></td>
-                <td className="wrap">{a.stop}{compact && <><br /><span className="g-mute">{a.vehicle}</span></>}</td>
-                {!compact && <td>{a.vehicle}</td>}
-                <td className="n"><b>{fmtClock(a.pred)}</b> <span className="g-mute">{em ? `em ${em} min` : "chegando"}</span></td>
-                {!compact && <td className="n g-mute">{fmtClock(a.sched)}</td>}
-                <td><span className={`g-pill ${m <= 7 ? "warn" : "bad"}`}>+{m} min</span></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function NewEvent({ busy, lines, stops, onClose, onSubmit }: { busy: boolean; lines: string[]; stops: LineStop[]; onClose: () => void; onSubmit: (k: EventKind, l: string, d: string, stop?: LineStop) => void }) {
-  const [kind, setKind] = useState<EventKind>("interdicao");
-  const [line, setLine] = useState(lines[0] ?? "483");
-  const [stopId, setStopId] = useState("");
-  const [desc, setDesc] = useState("");
-  const lineStops = stops.filter((s) => s.line === line);
   useEffect(() => {
-    const esc = (ev: KeyboardEvent) => ev.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+    if (replay && !at) setAt(steps.includes(replay.defaultAt) ? replay.defaultAt : (steps[0] ?? replay.defaultAt));
+  }, [replay, steps, at]);
+
+  useEffect(() => {
+    if (!busy) return;
+    setElapsed(0);
+    const started = Date.now();
+    const id = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 250);
+    return () => clearInterval(id);
+  }, [busy]);
+
+  const lines = replay?.lines.length ? replay.lines : ["483", "557"];
+
+  async function run() {
+    setBusy(true);
+    setError(null);
+    const outcome = await perform((token) => detectEvents(token, line, at));
+    setBusy(false);
+    if (outcome.ok) {
+      setResult(outcome.value);
+      await onDone();
+    } else setError(outcome.error);
+  }
+
   return (
-    <div className="g-modal" role="dialog" aria-modal="true" aria-labelledby="g-dh" onClick={(ev) => ev.target === ev.currentTarget && onClose()}>
-      <form
-        className="g-dialog"
-        onSubmit={(ev) => {
-          ev.preventDefault();
-          if (desc.trim()) onSubmit(kind, line, desc.trim(), lineStops.find((s) => s.id === stopId));
-        }}
-      >
-        <h2 id="g-dh">Registrar evento</h2>
-        <p className="g-mute">Entra na fila já triado, com a hora real do cadastro.</p>
-        <div className="g-f">
-          <label htmlFor="g-fk">Tipo</label>
-          <select id="g-fk" value={kind} onChange={(ev) => setKind(ev.target.value as EventKind)}>
-            {(Object.keys(KIND) as EventKind[]).map((k) => <option key={k} value={k}>{KIND[k]}</option>)}
-          </select>
-        </div>
-        <div className="g-f">
-          <label htmlFor="g-fl">Linha</label>
-          <select id="g-fl" value={line} onChange={(ev) => { setLine(ev.target.value); setStopId(""); }}>
+    <Panel kicker="Nível 2 · Replay" title="Rodar detecção no GPS gravado">
+      <p className="g-help">
+        O detector <code>regras-gps-v1</code> lê o GPS da SMTR até o instante escolhido e a IA tria cada candidato.
+        Janela: {replay ? `${formatRioClock(replay.from)} a ${formatRioClock(replay.to)} de sáb., 21/11` : "carregando…"} (horário simulado).
+      </p>
+      <div className="g-row">
+        <label className="g-field narrow">
+          <span>Linha</span>
+          <select value={line} onChange={(e) => setLine(e.target.value)} disabled={busy}>
             {lines.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
-        </div>
-        <div className="g-f">
-          <label htmlFor="g-fs">Perto de qual ponto</label>
-          <select id="g-fs" value={stopId} onChange={(ev) => setStopId(ev.target.value)}>
-            <option value="">Sem local (não dá para interditar)</option>
-            {lineStops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </label>
+        <label className="g-field narrow">
+          <span>Instante simulado (BRT)</span>
+          <select value={at} onChange={(e) => setAt(e.target.value)} disabled={busy || steps.length === 0}>
+            {steps.map((s) => <option key={s} value={s}>{formatRioClock(s)}</option>)}
           </select>
+        </label>
+        <button type="button" className="g-primary" onClick={run} disabled={busy || !at}>
+          {busy ? "Detectando…" : "Rodar detecção"}
+        </button>
+      </div>
+      {busy && (
+        <div className="g-progress" role="status" aria-live="polite">
+          <span className="g-progress-label">
+            Detectando no replay e triando com IA… {elapsed} s <span className="g-muted">(costuma levar 8 a 20 s)</span>
+          </span>
+          <span className="g-progress-track"><span style={{ width: `${Math.min(95, (elapsed / DETECT_EXPECTED_S) * 100)}%` }} /></span>
         </div>
-        <div className="g-f">
-          <label htmlFor="g-fd">O que está acontecendo</label>
-          <textarea id="g-fd" maxLength={300} required value={desc} onChange={(ev) => setDesc(ev.target.value)} placeholder="Ex.: obra fecha uma faixa da Rua Uranos nos dois sentidos" />
-        </div>
-        <div className="g-acts end">
-          <button type="button" className="g-btn ghost" onClick={onClose}>Cancelar</button>
-          <button className="g-btn pri" disabled={busy || !desc.trim()}>{busy ? "Triando…" : "Enviar para triagem"}</button>
-        </div>
-      </form>
+      )}
+      <FormError error={error} />
+      {result && !busy && (
+        <p className="g-banner sim" role="status">
+          <strong>Replay</strong> Linha {line} às {formatRio(result.simulatedAt)} (horário simulado): {result.events.length === 0
+            ? "nenhum candidato neste instante. Tente outro horário."
+            : `${result.events.length} candidato(s) na fila abaixo.`} Fonte: {result.source || SOURCE}.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+/* ---------- Local e modos ---------- */
+
+function LocationPicker({ lat, lng, onChange, disabled }: { lat: string; lng: string; onChange: (lat: string, lng: string) => void; disabled?: boolean }) {
+  return (
+    <div className="g-location">
+      <div className="g-chips" role="group" aria-label="Atalhos de local">
+        {RIO_PRESETS.map((p) => {
+          const active = lat === String(p.location.lat) && lng === String(p.location.lng);
+          return (
+            <button key={p.id} type="button" className="g-chip" aria-pressed={active} disabled={disabled}
+              onClick={() => onChange(String(p.location.lat), String(p.location.lng))}>
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="g-row">
+        <label className="g-field narrow"><span>Latitude</span>
+          <input inputMode="decimal" value={lat} disabled={disabled} placeholder="-22.9139" onChange={(e) => onChange(e.target.value, lng)} />
+        </label>
+        <label className="g-field narrow"><span>Longitude</span>
+          <input inputMode="decimal" value={lng} disabled={disabled} placeholder="-43.185" onChange={(e) => onChange(lat, e.target.value)} />
+        </label>
+      </div>
     </div>
   );
 }
 
-function SettingsPage({ s, set, reset, replay }: { s: Settings; set: (p: Partial<Settings>) => void; reset: () => void; replay: ReplayWindow | null }) {
-  const lines = replay?.lines ?? ["483", "557"];
+function ModesPicker({ modes, onChange }: { modes: SegmentMode[]; onChange: (modes: SegmentMode[]) => void }) {
   return (
-    <>
-      <PageHead crumb="Sistema" title="Configurações" sub="Ficam salvas neste navegador." />
-      <section className="g-card g-set">
-        <h2>Aparência</h2>
-        <div className="g-srow">
-          <div><b>Tema</b><p>O escuro ajuda em sala de operação com pouca luz.</p></div>
-          <div className="g-chips" role="group" aria-label="Tema">
-            {(["claro", "escuro", "sistema"] as const).map((th) => (
-              <button key={th} className="g-chip" aria-pressed={s.theme === th} onClick={() => set({ theme: th })}>{th === "claro" ? "Claro" : th === "escuro" ? "Escuro" : "Igual ao sistema"}</button>
-            ))}
-          </div>
-        </div>
-      </section>
-      <section className="g-card g-set">
-        <h2>Operador</h2>
-        <div className="g-srow">
-          <div><label htmlFor="g-op"><b>Nome do operador</b></label><p>Vai na coluna operador do decisoes.csv.</p></div>
-          <input id="g-op" type="text" maxLength={60} value={s.operator} placeholder="Ex.: ana.souza" onChange={(ev) => set({ operator: ev.target.value })} />
-        </div>
-        <div className="g-srow">
-          <div><label htmlFor="g-tk"><b>Token do gestor</b></label><p>No site publicado, aprovar, detectar e interditar pedem o GESTOR_TOKEN.</p></div>
-          <input id="g-tk" type="password" autoComplete="off" value={s.token} onChange={(ev) => set({ token: ev.target.value.trim() })} />
-        </div>
-      </section>
-      <section className="g-card g-set">
-        <h2>Triagem</h2>
-        <div className="g-srow">
-          <div><label htmlFor="g-mc"><b>Confiança mínima para entrar na fila</b></label><p>Eventos abaixo disso ficam fora da fila, mas continuam salvos.</p></div>
-          <div className="g-range"><input id="g-mc" type="range" min={0} max={90} step={5} value={Math.round(s.minConf * 100)} onChange={(ev) => set({ minConf: Number(ev.target.value) / 100 })} /><b>{pct(s.minConf)}</b></div>
-        </div>
-        <div className="g-srow">
-          <div><b>Linhas monitoradas</b><p>O detector roda nestas linhas do replay.</p></div>
-          <div className="g-chips">
-            {lines.map((l) => (
-              <button key={l} className="g-chip" aria-pressed={s.lines.includes(l)} onClick={() => set({ lines: s.lines.includes(l) ? (s.lines.length > 1 ? s.lines.filter((x) => x !== l) : s.lines) : [...s.lines, l].sort() })}>{l}</button>
-            ))}
-          </div>
-        </div>
-        <div className="g-srow">
-          <div><b>Publicação automática</b><p>Desligada de propósito: todo aviso passa por uma pessoa.</p></div>
-          <label className="g-sw"><input type="checkbox" disabled />Publicar sem revisão</label>
-        </div>
-      </section>
-      <section className="g-card g-set">
-        <h2>Atrasos</h2>
-        <div className="g-srow">
-          <div><label htmlFor="g-md"><b>Atraso mínimo para destacar</b></label><p>Chegadas abaixo disso contam como no horário.</p></div>
-          <select id="g-md" value={s.minDelay} onChange={(ev) => set({ minDelay: Number(ev.target.value) })}>
-            {[2, 3, 5, 10].map((m) => <option key={m} value={m}>{m} min</option>)}
-          </select>
-        </div>
-      </section>
-      <section className="g-card g-set">
-        <h2>Replay</h2>
-        <div className="g-srow">
-          <div><b>Velocidade do horário da demo</b><p>GPS gravado de 21/11/2026, das 10:20 às 11:30. Não é ao vivo.</p></div>
-          <div className="g-chips">
-            {[1, 10, 60].map((sp) => <button key={sp} className="g-chip" aria-pressed={s.speed === sp} onClick={() => set({ speed: sp })}>{sp}×</button>)}
-          </div>
-        </div>
-        <div className="g-srow">
-          <div><b>Voltar o relógio</b><p>Leva o horário da demo para 11:00, sem apagar decisões.</p></div>
-          <button className="g-btn sec" onClick={reset}>Reiniciar relógio</button>
-        </div>
-      </section>
-    </>
+    <fieldset className="g-modes">
+      <legend>Modos bloqueados</legend>
+      {SEGMENT_MODES.map((m) => (
+        <label key={m} className="g-check">
+          <input type="checkbox" checked={modes.includes(m)}
+            onChange={(e) => onChange(e.target.checked ? [...modes, m] : modes.filter((x) => x !== m))} />
+          {MODE_LABEL[m]}
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
+function ClosureFields({ draft, onChange }: { draft: ClosureDraft; onChange: (draft: ClosureDraft) => void }) {
+  return (
+    <div className="g-closure-fields">
+      <LocationPicker lat={draft.lat} lng={draft.lng} onChange={(lat, lng) => onChange({ ...draft, lat, lng })} />
+      <div className="g-row">
+        <label className="g-field narrow"><span>Raio (m, até {MAX_RADIUS_METERS})</span>
+          <input type="number" min={1} max={MAX_RADIUS_METERS} step={50} value={draft.radiusMeters}
+            onChange={(e) => onChange({ ...draft, radiusMeters: e.target.value })} />
+        </label>
+        <label className="g-field narrow"><span>Termina em (hora real, opcional)</span>
+          <input type="datetime-local" value={draft.endsAt} onChange={(e) => onChange({ ...draft, endsAt: e.target.value })} />
+        </label>
+      </div>
+      <ModesPicker modes={draft.modes} onChange={(modes) => onChange({ ...draft, modes })} />
+    </div>
+  );
+}
+
+/* ---------- Cadastro manual ---------- */
+
+const EMPTY_EVENT: ManualEventDraft = { kind: "interdicao", line: "483", description: "", evidence: "", vehicleId: "", stopId: "", lat: "", lng: "" };
+
+function ManualEventPanel({ perform, onDone }: { perform: Perform; onDone: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<ManualEventDraft>(EMPTY_EVENT);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const set = (patch: Partial<ManualEventDraft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const built = buildManualEventBody(draft);
+    if (!built.ok) return setError(built.error);
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    const outcome = await perform((token) => createEvent(token, built.body));
+    setBusy(false);
+    if (!outcome.ok) return setError(outcome.error);
+    setSaved(`Evento ${outcome.value.record.event.id} cadastrado e triado. Decida na fila abaixo.`);
+    setDraft(EMPTY_EVENT);
+    await onDone();
+  }
+
+  return (
+    <Panel kicker="Nível 2 · Operador" title="Cadastrar evento manual"
+      actions={<button type="button" className="g-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Fechar" : "Novo evento"}</button>}>
+      {saved && <p className="g-banner ok" role="status">{saved}</p>}
+      {open && (
+        <form className="g-form" onSubmit={submit}>
+          <div className="g-row">
+            <label className="g-field"><span>Tipo</span>
+              <select value={draft.kind} onChange={(e) => set({ kind: e.target.value as EventKind })}>
+                {EVENT_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+              </select>
+            </label>
+            <label className="g-field narrow"><span>Linha</span>
+              <input value={draft.line} maxLength={20} onChange={(e) => set({ line: e.target.value })} />
+            </label>
+          </div>
+          <label className="g-field"><span>Descrição (obrigatória)</span>
+            <textarea rows={2} maxLength={300} value={draft.description} placeholder="Rua do Riachuelo interditada para obra"
+              onChange={(e) => set({ description: e.target.value })} />
+          </label>
+          <label className="g-field"><span>Evidência (opcional)</span>
+            <input maxLength={300} value={draft.evidence} placeholder="Relato do operador" onChange={(e) => set({ evidence: e.target.value })} />
+          </label>
+          <div className="g-row">
+            <label className="g-field narrow"><span>Veículo (opcional)</span>
+              <input maxLength={20} value={draft.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })} />
+            </label>
+            <label className="g-field narrow"><span>Parada GTFS (opcional)</span>
+              <input maxLength={40} value={draft.stopId} onChange={(e) => set({ stopId: e.target.value })} />
+            </label>
+          </div>
+          <p className="g-sub">Local (opcional, usado no mapa e numa eventual interdição)</p>
+          <LocationPicker lat={draft.lat} lng={draft.lng} onChange={(lat, lng) => set({ lat, lng })} />
+          <FormError error={error} />
+          <div className="g-row end">
+            <button type="submit" className="g-primary" disabled={busy}>{busy ? "Cadastrando e triando…" : "Cadastrar evento"}</button>
+          </div>
+        </form>
+      )}
+    </Panel>
+  );
+}
+
+/* ---------- Fila ---------- */
+
+type QueueFilter = "todos" | "pendentes" | "decididos";
+const FILTER_LABEL: Record<QueueFilter, string> = { todos: "Todos", pendentes: "Pendentes", decididos: "Decididos" };
+
+function EventQueue({ events, operator, perform, onDone }: { events: EventRecord[] | null; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+  const [filter, setFilter] = useState<QueueFilter>("pendentes");
+  const all = events ?? [];
+  const counts: Record<QueueFilter, number> = {
+    todos: all.length,
+    pendentes: all.filter((r) => !r.decision).length,
+    decididos: all.filter((r) => r.decision).length,
+  };
+  const shown = all.filter((r) => (filter === "todos" ? true : filter === "pendentes" ? !r.decision : Boolean(r.decision)));
+
+  return (
+    <Panel kicker="Nível 3 · Triagem" title="Fila de eventos">
+      <div className="g-tabs" role="tablist" aria-label="Filtro da fila">
+        {(Object.keys(FILTER_LABEL) as QueueFilter[]).map((f) => (
+          <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>
+            {FILTER_LABEL[f]} <span className="g-count">{counts[f]}</span>
+          </button>
+        ))}
+      </div>
+      {events === null ? (
+        <p className="g-muted">Carregando eventos…</p>
+      ) : shown.length === 0 ? (
+        <p className="g-empty">{filter === "pendentes" ? "Nada pendente. Rode a detecção no replay ou cadastre um evento." : "Nenhum evento aqui."}</p>
+      ) : (
+        <ul className="g-list">
+          {shown.map((r) => <EventCard key={r.event.id} record={r} operator={operator} perform={perform} onDone={onDone} />)}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function EventCard({ record, operator, perform, onDone }: { record: EventRecord; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+  const { event, triage, decision } = record;
+  const replay = isReplayEvent(event);
+  const source = triageSource(triage.model);
+
+  return (
+    <li className={`g-card${decision ? " decided" : ""}`}>
+      <div className="g-card-top">
+        <span className={`g-kind k-${event.kind}`}>{KIND_LABEL[event.kind]}</span>
+        {event.line && <span className="g-line">Linha {event.line}</span>}
+        <span className="g-tag">{replay ? `Detector ${event.detector}` : "Cadastro manual"}</span>
+        <span className="g-tag">Confiança {percent(event.confidence)}</span>
+        <span className="g-id">{event.id}</span>
+      </div>
+      {replay ? (
+        <p className="g-time sim"><strong>Replay</strong> {formatRio(event.detectedAt)} · horário simulado</p>
+      ) : (
+        <p className="g-time">Cadastrado {formatRio(event.detectedAt)} · hora real</p>
+      )}
+      <p className="g-desc">{event.description}</p>
+      <dl className="g-facts">
+        <div><dt>Evidência</dt><dd>{evidenceToRio(event.evidence)}</dd></div>
+        {event.vehicleId && <div><dt>Veículo</dt><dd>{event.vehicleId}</dd></div>}
+        {event.stopId && <div><dt>Parada</dt><dd>{event.stopId}</dd></div>}
+        {event.location && <div><dt>Local</dt><dd>{event.location.lat.toFixed(5)}, {event.location.lng.toFixed(5)}</dd></div>}
+      </dl>
+
+      <div className={`g-triage${source.isAi ? " ai" : " rule"}`}>
+        <div className="g-triage-head">
+          <span className="g-triage-badge">{source.label}</span>
+          <code title="triage.model">{triage.model}</code>
+          <span className={`g-rec ${triage.recommendation}`}>{triage.recommendation === "avisar" ? "Recomenda avisar" : "Recomenda não avisar"}</span>
+          <span className="g-muted">confiança {percent(triage.confidence)} · avaliado {formatRioClock(triage.evaluatedAt)} (hora real)</span>
+        </div>
+        {triage.suggestedText && <p className="g-suggested">“{triage.suggestedText}”</p>}
+        {triage.justification && <p className="g-rationale"><strong>Justificativa:</strong> {triage.justification}</p>}
+      </div>
+
+      {decision ? (
+        <div className="g-decision">
+          <p>
+            <strong>{VERDICT_LABEL[decision.verdict]}</strong> por {decision.operator} em {formatRio(decision.decidedAt)} (hora real)
+          </p>
+          {decision.finalText ? <p className="g-final">Aviso publicado: “{decision.finalText}”</p> : <p className="g-muted">Nada publicado ao passageiro.</p>}
+          {decision.closureId && <p className="g-muted">Interdição criada: <code>{decision.closureId}</code></p>}
+        </div>
+      ) : (
+        <DecisionForm record={record} operator={operator} perform={perform} onDone={onDone} />
+      )}
+    </li>
+  );
+}
+
+function DecisionForm({ record, operator, perform, onDone }: { record: EventRecord; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+  const [draft, setDraft] = useState<DecisionDraft>(() => initialDecisionDraft(record));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { triage, event } = record;
+
+  const preview = previewFinalText({
+    verdict: draft.verdict,
+    recommendation: triage.recommendation,
+    suggestedText: triage.suggestedText,
+    description: event.description,
+    text: draft.text,
+  });
+  const showText = draft.verdict === "ajustou" || (draft.verdict === "rejeitou" && triage.recommendation === "nao_avisar");
+
+  function pick(verdict: DecisionDraft["verdict"]) {
+    setDraft((d) => ({ ...d, verdict, text: verdict === "ajustou" && !d.text ? adjustPrefill(record) : d.text }));
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const built = buildDecisionBody(record, draft, operator);
+    if (!built.ok) return setError(built.error);
+    setBusy(true);
+    setError(null);
+    const outcome = await perform((token) => decideEvent(token, event.id, built.body));
+    setBusy(false);
+    if (!outcome.ok) return setError(outcome.error);
+    await onDone();
+  }
+
+  return (
+    <form className="g-decide" onSubmit={submit}>
+      <div className="g-seg" role="radiogroup" aria-label="Decisão">
+        {(["aceitou", "ajustou", "rejeitou"] as const).map((v) => (
+          <button key={v} type="button" role="radio" aria-checked={draft.verdict === v} className={`v-${v}`} onClick={() => pick(v)}>
+            {v === "aceitou" ? "Aceitar" : v === "ajustou" ? "Ajustar texto" : "Rejeitar"}
+          </button>
+        ))}
+      </div>
+      {showText && (
+        <label className="g-field">
+          <span>{draft.verdict === "ajustou" ? "Texto do aviso (obrigatório)" : "Avisar mesmo assim com o texto (opcional; vazio usa a descrição)"}</span>
+          <textarea rows={2} maxLength={240} value={draft.text} placeholder={event.description}
+            onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
+        </label>
+      )}
+      <p className={`g-preview${preview ? "" : " none"}`}>
+        {preview ? <>Vai publicar ao passageiro: <strong>“{preview}”</strong></> : "Esta decisão não publica aviso."}
+      </p>
+      <label className="g-check">
+        <input type="checkbox" checked={draft.withClosure} onChange={(e) => setDraft({ ...draft, withClosure: e.target.checked })} />
+        Criar interdição no roteamento
+      </label>
+      {draft.withClosure && <ClosureFields draft={draft.closure} onChange={(closure) => setDraft({ ...draft, closure })} />}
+      <FormError error={error} />
+      <div className="g-row end">
+        <span className="g-muted">como {operator.trim() || "?"}</span>
+        <button type="submit" className="g-primary" disabled={busy}>{busy ? "Registrando…" : "Registrar decisão"}</button>
+      </div>
+    </form>
+  );
+}
+
+/* ---------- Interdições ---------- */
+
+const EMPTY_CLOSURE: StandaloneClosureDraft = {
+  kind: "operator",
+  reason: "",
+  modes: ["bus"],
+  radiusMeters: String(DEFAULT_RADIUS_METERS),
+  lat: "",
+  lng: "",
+  endsAt: "",
+};
+
+function ClosuresPanel({ closures, operator, perform, onDone }: { closures: Closure[] | null; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<StandaloneClosureDraft>(EMPTY_CLOSURE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const built = buildClosureBody(draft, operator);
+    if (!built.ok) return setError(built.error);
+    setBusy(true);
+    setError(null);
+    setSaved(null);
+    const outcome = await perform((token) => createClosure(token, built.body));
+    setBusy(false);
+    if (!outcome.ok) return setError(outcome.error);
+    setSaved("Interdição ativa. Peça uma rota no Modo Passageiro passando pelo local para ver o desvio.");
+    setDraft(EMPTY_CLOSURE);
+    setOpen(false);
+    await onDone();
+  }
+
+  return (
+    <Panel kicker="Roteamento" title="Interdições ativas"
+      actions={<button type="button" className="g-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Fechar" : "Nova interdição"}</button>}>
+      {saved && <p className="g-banner ok" role="status">{saved}</p>}
+      {open && (
+        <form className="g-form boxed" onSubmit={submit}>
+          <div className="g-row">
+            <label className="g-field narrow"><span>Tipo</span>
+              <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as StandaloneClosureDraft["kind"] })}>
+                <option value="operator">{CLOSURE_KIND_LABEL.operator}</option>
+                <option value="planned">{CLOSURE_KIND_LABEL.planned} (jogo, obra)</option>
+              </select>
+            </label>
+          </div>
+          <label className="g-field"><span>Motivo (aparece para o passageiro)</span>
+            <input maxLength={200} value={draft.reason} placeholder="Rua do Riachuelo interditada para obra"
+              onChange={(e) => setDraft({ ...draft, reason: e.target.value })} />
+          </label>
+          <ClosureFields draft={draft} onChange={(c) => setDraft({ ...draft, ...c })} />
+          <FormError error={error} />
+          <div className="g-row end">
+            <button type="submit" className="g-primary" disabled={busy}>{busy ? "Interditando…" : "Interditar"}</button>
+          </div>
+        </form>
+      )}
+      {closures === null ? (
+        <p className="g-muted">Carregando interdições…</p>
+      ) : closures.length === 0 ? (
+        <p className="g-empty">Nenhuma interdição. O roteamento usa todas as vias.</p>
+      ) : (
+        <ul className="g-list">
+          {closures.map((c) => <ClosureItem key={c.id} closure={c} perform={perform} onDone={onDone} />)}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function ClosureItem({ closure, perform, onDone }: { closure: Closure; perform: Perform; onDone: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function end() {
+    setBusy(true);
+    setError(null);
+    const outcome = await perform((token) => endClosure(token, closure.id));
+    setBusy(false);
+    setConfirming(false);
+    if (!outcome.ok) return setError(outcome.error);
+    await onDone();
+  }
+
+  return (
+    <li className="g-closure">
+      <div className="g-closure-main">
+        <p className="g-desc">{closure.reason}</p>
+        <div className="g-card-top">
+          <span className="g-tag">{CLOSURE_KIND_LABEL[closure.kind]}</span>
+          {closure.modes.map((m) => <span key={m} className="g-tag mode">{MODE_LABEL[m]}</span>)}
+          {closure.eventId && <span className="g-tag">Evento {closure.eventId}</span>}
+        </div>
+        <p className="g-muted small">
+          {closure.zone && <>Raio {closure.zone.radiusMeters} m em {closure.zone.center.lat.toFixed(4)}, {closure.zone.center.lng.toFixed(4)}</>}
+          {closure.zone && closure.stopIds?.length ? " · " : ""}
+          {closure.stopIds?.length ? `Paradas ${closure.stopIds.join(", ")}` : ""}
+        </p>
+        <p className="g-muted small">
+          {closure.startsAt && `Começa ${formatRio(closure.startsAt)} · `}
+          {closure.endsAt ? `Termina ${formatRio(closure.endsAt)}` : "Sem fim definido"}
+          {closure.approvedBy && ` · aprovada por ${closure.approvedBy}`}
+        </p>
+        <FormError error={error} />
+      </div>
+      <div className="g-closure-actions">
+        {confirming ? (
+          <>
+            <button type="button" className="g-danger" disabled={busy} onClick={end}>{busy ? "Encerrando…" : "Confirmar"}</button>
+            <button type="button" className="g-secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancelar</button>
+          </>
+        ) : (
+          <button type="button" className="g-secondary" onClick={() => setConfirming(true)}>Encerrar</button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/* ---------- Avisos e CSVs ---------- */
+
+function AlertsPanel({ alerts }: { alerts: PublishedAlert[] | null }) {
+  return (
+    <Panel kicker="Passageiro" title="Avisos publicados">
+      {alerts === null ? (
+        <p className="g-muted">Carregando avisos…</p>
+      ) : alerts.length === 0 ? (
+        <p className="g-empty">Nenhum aviso publicado ainda. Avisos aparecem aqui assim que um operador decide.</p>
+      ) : (
+        <ul className="g-list">
+          {alerts.map((a) => (
+            <li key={a.eventId} className="g-alert">
+              <div className="g-card-top">
+                <span className={`g-kind k-${a.kind}`}>{KIND_LABEL[a.kind]}</span>
+                {a.line && <span className="g-line">Linha {a.line}</span>}
+              </div>
+              <p className="g-desc">{a.text}</p>
+              <p className="g-muted small">
+                Publicado {formatRio(a.publishedAt)} (hora real)
+                {a.replayAt && <> · <span className="g-sim-inline">evento do replay em {formatRio(a.replayAt)} (simulado)</span></>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function CsvPanel() {
+  return (
+    <Panel kicker="Trilha 1" title="CSVs para entrega">
+      <div className="g-csvs">
+        <a className="g-download" href="/api/events/eventos.csv" download>
+          <strong>eventos.csv</strong><span>Todos os eventos detectados e cadastrados</span>
+        </a>
+        <a className="g-download" href="/api/events/decisoes.csv" download>
+          <strong>decisoes.csv</strong><span>Triagem e decisão humana de cada evento decidido</span>
+        </a>
+      </div>
+    </Panel>
+  );
+}

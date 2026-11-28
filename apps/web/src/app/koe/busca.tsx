@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RankedRoute } from "@/domain/types";
 import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, placeName, rideLegs, walkSeconds } from "./format";
+import { dedupeClosures, RouteMap } from "./route-map";
 import { ArrowRight, Back, Badge, Simulado } from "./ui";
 import type { Chat } from "./use-chat";
 import { stepLabel } from "./use-progress";
 
 const SUGGESTIONS = ["Quero ir pra Lapa saindo de Botafogo", "Do Maracanã até Copacabana", "Da Central pro Santos Dumont"];
 
-export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void; onOpen: (route: RankedRoute) => void }) {
+/** `onAsk` leva o pedido para a URL (`/rotas?q=`); o GPS de origem responde direto na conversa. */
+export function Busca({ chat, onAsk, onBack, onOpen }: { chat: Chat; onAsk: (text: string) => void; onBack: () => void; onOpen: (route: RankedRoute) => void }) {
   const { busy, progress, gps, turns, answer, send, askGps } = chat;
   const [text, setText] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -21,8 +24,14 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [turns, answer, busy]);
+  useEffect(() => {
+    setSelectedId(null);
+  }, [answer]);
 
-  const routes = answer?.status === "routes" ? uniqueRoutes(answer.routes) : [];
+  const routes = useMemo(() => (answer?.status === "routes" ? uniqueRoutes(answer.routes) : []), [answer]);
+  const allRoutes = useMemo(() => routes.map((r) => r.route), [routes]);
+  const closuresCount = useMemo(() => dedupeClosures(answer?.avoidedClosures ?? []).length, [answer]);
+  const activeRoute = routes.find((r) => r.route.id === selectedId)?.route ?? routes[0]?.route ?? null;
   const lastIsKoe = turns.at(-1)?.from === "koe";
   const needOrigin = answer?.status === "need_origin" && lastIsKoe && !busy;
   const gpsUsable = !(gps.state === "on" && !gps.inRio) && gps.state !== "denied";
@@ -40,9 +49,10 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
           className="koe-search"
           onSubmit={(e) => {
             e.preventDefault();
-            const t = text;
+            const t = text.trim();
+            if (!t) return;
             setText("");
-            void send(t);
+            onAsk(t);
           }}
         >
           <label htmlFor="koe-q" className="koe-sr">
@@ -67,10 +77,10 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
       <main className="koe-main">
         {turns.length === 0 && (
           <section className="koe-empty">
-            <p>Escreva do seu jeito, com origem e destino. O Koé procura ônibus, metrô e VLT e desvia de interdições.</p>
+            <p>Escreva do seu jeito, com origem e destino. O koé procura ônibus, metrô e VLT e desvia de interdições.</p>
             <div className="koe-chips">
               {SUGGESTIONS.map((s) => (
-                <button key={s} type="button" className="koe-chip" onClick={() => void send(s)}>
+                <button key={s} type="button" className="koe-chip" onClick={() => onAsk(s)}>
                   {s}
                 </button>
               ))}
@@ -109,16 +119,53 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
               <span className="koe-chip static">Para: {placeName(answer.request.destination.name, "Destino")}</span>
             </div>
             {answer.sources.signals === "stub" && <Simulado>Bloqueios e riscos desta versão são dados de exemplo, não informação ao vivo.</Simulado>}
-            {answer.avoidedClosures.length > 0 && (
+            {closuresCount > 0 && (
               <p className="koe-alert">
                 <span className="koe-dot bad" aria-hidden="true" />
-                {answer.avoidedClosures.length === 1 ? "1 interdição no caminho." : `${answer.avoidedClosures.length} interdições no caminho.`} As rotas já desviam.
+                {closuresCount === 1 ? "1 interdição no caminho." : `${closuresCount} interdições no caminho.`} As rotas já desviam.
               </p>
+            )}
+            {activeRoute && (
+              <div className="koe-map-block">
+                {routes.length > 1 && (
+                  <div className="koe-map-tabs" role="tablist" aria-label="Rota exibida no mapa">
+                    {routes.map(({ route, categories }) => {
+                      const active = route.id === activeRoute.id;
+                      return (
+                        <button
+                          key={route.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          className={`koe-map-tab ${active ? "on" : ""}`}
+                          onClick={() => setSelectedId(route.id)}
+                        >
+                          {categories.map((c) => CATEGORY_LABEL[c]).join(" · ")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <RouteMap
+                  route={activeRoute}
+                  alternatives={allRoutes}
+                  origin={answer.request.origin}
+                  destination={answer.request.destination}
+                  avoidedClosures={answer.avoidedClosures}
+                  size="compact"
+                  onSelectRoute={(r) => setSelectedId(r.id)}
+                />
+              </div>
             )}
             <ul className="koe-cards">
               {routes.map(({ route, categories }) => (
                 <li key={route.id}>
-                  <button type="button" className="koe-card" onClick={() => onOpen(route)}>
+                  <button
+                    type="button"
+                    className={`koe-card ${activeRoute?.id === route.id ? "selected" : ""}`}
+                    onMouseEnter={() => setSelectedId(route.id)}
+                    onClick={() => onOpen(route)}
+                  >
                     <span className="koe-card-kicker">{categories.map((c) => CATEGORY_LABEL[c]).join(" · ")}</span>
                     <span className="koe-card-main">
                       <strong>{minutes(route.durationSeconds)}</strong>

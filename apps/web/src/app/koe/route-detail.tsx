@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import type { ChatResponse, RankedRoute, RouteSegment } from "@/domain/types";
+import { RouteMap } from "./route-map";
 import { Simulado } from "./ui";
-import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, modeName, placeName, toLegs, walkSeconds } from "./format";
+import { CATEGORY_LABEL, fare, lineColor, lineLabel, lineShape, middleStops, minutes, modeName, placeName, toLegs, walkSeconds } from "./format";
 
 function endName(segment: RouteSegment, end: "from" | "to", fallback: string): string {
   return placeName(segment[end].name, fallback);
@@ -14,6 +16,7 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
   const segs = route.segments;
   const legs = toLegs(segs);
   const transfers = Math.max(0, legs.filter((l) => l.first.mode !== "walk").length - 1);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
   return (
     <>
@@ -54,11 +57,20 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
         </p>
         {answer.sources.signals === "stub" && <Simulado>Bloqueios e riscos desta versão são dados de exemplo, não informação ao vivo.</Simulado>}
 
+        <RouteMap
+          route={route}
+          origin={answer.request?.origin}
+          destination={answer.request?.destination}
+          avoidedClosures={answer.avoidedClosures}
+          size="tall"
+        />
+
         <ol className="koe-diagram" aria-label="Passo a passo">
           {legs.map((leg, i) => {
             const s = leg.first;
             const c = lineColor(s);
             const first = i === 0;
+            const middle = middleStops(leg);
             return (
               <li key={leg.key} className="koe-step">
                 <div className="koe-stop">
@@ -66,7 +78,7 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
                   <span className="koe-stop-name">{first ? origin : endName(s, "from", "Parada")}</span>
                 </div>
                 <div className="koe-leg">
-                  <span className={`koe-rail ${s.mode === "walk" ? "walk" : ""}`} style={s.mode === "walk" ? undefined : { background: c.bg }} />
+                  <span className={`koe-rail ${lineShape(s.mode)}`} style={s.mode === "walk" ? undefined : { background: c.bg }} />
                   <div className="koe-leg-text">
                     {s.mode === "walk" ? (
                       <span>Ande {minutes(leg.durationSeconds)}</span>
@@ -81,6 +93,23 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
                         <span className="koe-leg-sub">
                           {leg.hops === 1 ? "1 parada" : `${leg.hops} paradas`} · desça em {endName(leg.last, "to", "parada seguinte")}
                         </span>
+                        {middle.length > 0 && (
+                          <>
+                            <button type="button" className="koe-stops-toggle" aria-expanded={!!open[leg.key]} onClick={() => setOpen((o) => ({ ...o, [leg.key]: !o[leg.key] }))}>
+                              {open[leg.key] ? "Esconder paradas" : middle.length === 1 ? "Ver 1 parada no caminho" : `Ver ${middle.length} paradas no caminho`}
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={open[leg.key] ? "up" : ""}>
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </button>
+                            {open[leg.key] && (
+                              <ol className="koe-stops-list" style={{ ["--line" as string]: c.bg }}>
+                                {middle.map((stop, j) => (
+                                  <li key={`${stop.stopId}-${j}`}>{placeName(stop.name, "Parada")}</li>
+                                ))}
+                              </ol>
+                            )}
+                          </>
+                        )}
                       </>
                     )}
                   </div>

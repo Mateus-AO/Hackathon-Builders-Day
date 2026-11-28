@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { EXAMPLE_STOPS, type SavedTrip } from "./examples";
+import { EXAMPLE_STOPS, hasExampleTrips, type SavedTrip } from "./examples";
 import { KoeLogo } from "./logo";
 import type { Gps } from "./use-chat";
 import { ArrowRight, CodeBadge, Icon, Simulado, TRIP_ICONS } from "./ui";
@@ -68,6 +68,7 @@ export function Inicio({
               Editar
             </button>
           </div>
+          {hasExampleTrips(trips) && <Simulado>Rotas de exemplo: tempos e alertas destes cartões são fixos, não ao vivo. Ao abrir, a busca é real.</Simulado>}
           {trips.length === 0 && <p className="koe-note">Nenhuma rota salva. Salve uma em Minhas rotas.</p>}
           {trips.map((t, i) =>
             t.problem ? (

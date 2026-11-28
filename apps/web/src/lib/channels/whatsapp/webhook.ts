@@ -1,7 +1,15 @@
 import type { ChatRequest, ChatResponse } from "@/domain/types";
 import { chatRequestSchema, MAX_TEXT_CHARS } from "@/lib/chat/schema";
 import type { MessageDeduper } from "./dedupe";
-import { AGENT_FAILED, formatChatReply, MEDIA_NOT_SUPPORTED } from "./format";
+import {
+  AGENT_FAILED,
+  formatChatReply,
+  MEDIA_NOT_SUPPORTED,
+  OPT_IN_CONFIRMED,
+  OPT_OUT_CONFIRMED,
+  SUBSCRIPTION_FAILED,
+} from "./format";
+import type { SubscriberStore } from "./subscribers";
 import {
   createWahaClient,
   type IncomingWhatsAppMessage,
@@ -21,8 +29,8 @@ export type WhatsAppDeps = {
   appUrl: string;
   /** Descarta reentregas do WAHA. Só vale com WAHA ligado: o dry run responde toda vez. */
   isFirstDelivery?: MessageDeduper;
-  /** Registra automaticamente quem já falou com o bot para receber alertas proativos (só com WAHA ligado). */
-  rememberSubscriber?: (chatId: string) => Promise<void>;
+  /** Inscrições pedidas com `avisar`/`parar`. Só grava com WAHA ligado: o dry run só mostra a resposta. */
+  subscribers?: Pick<SubscriberStore, "add" | "remove">;
   /** Limite de mensagens por passageiro; `false` não responde. */
   allow?: (userId: string) => Promise<boolean>;
 };
@@ -47,6 +55,31 @@ export type WebhookResponse = {
  * usa o pin como origem.
  */
 export const LOCATION_ONLY_TEXT = "Já mandei meu ponto de partida pelo GPS, pode seguir";
+export const RECEIVED_REACTION = "👍";
+
+type SubscriptionCommand = "avisar" | "parar";
+
+/** Só o comando sozinho (`avisar`, `/Parar!`); uma frase que contém a palavra segue para o roteamento. */
+function parseSubscriptionCommand(text: string | undefined): SubscriptionCommand | undefined {
+  const match = text?.trim().match(/^\/?(avisar|parar)[!.?]?$/i);
+  return match ? (match[1]!.toLowerCase() as SubscriptionCommand) : undefined;
+}
+
+async function applySubscriptionCommand(
+  command: SubscriptionCommand,
+  chatId: string,
+  deps: WhatsAppDeps,
+): Promise<string> {
+  const confirmation = command === "avisar" ? OPT_IN_CONFIRMED : OPT_OUT_CONFIRMED;
+  if (!deps.waha || !deps.subscribers) return confirmation;
+  try {
+    await (command === "avisar" ? deps.subscribers.add(chatId) : deps.subscribers.remove(chatId));
+    return confirmation;
+  } catch (error) {
+    console.warn(`[whatsapp] falha ao processar ${command}`, error instanceof Error ? error.message : "");
+    return SUBSCRIPTION_FAILED;
+  }
+}
 
 function toChatRequest(message: IncomingWhatsAppMessage): ChatRequest | undefined {
   const text = message.text?.slice(0, MAX_TEXT_CHARS) ?? (message.location ? LOCATION_ONLY_TEXT : undefined);
@@ -108,20 +141,22 @@ export async function handleWhatsAppWebhook(
     return { status: deps.waha ? 200 : 429, body: { handled: false, reason: "muitas mensagens em pouco tempo" } };
   }
 
-  if (deps.waha && deps.rememberSubscriber) {
-    try {
-      await deps.rememberSubscriber(message.chatId);
-    } catch (error) {
-      console.warn("[whatsapp] falha ao salvar passageiro para alertas", error instanceof Error ? error.message : "");
-    }
-  }
+  const client = deps.waha ? createWahaClient(deps.waha) : undefined;
+  const ack = client
+    ? client.react(message.messageId, RECEIVED_REACTION).catch((error) => {
+        console.warn("[whatsapp] reação pelo WAHA falhou", error);
+      })
+    : undefined;
 
-  const { replies, chat } = await replyTo(message, deps);
-  if (!deps.waha) {
+  const command = parseSubscriptionCommand(message.text);
+  const { replies, chat } = command
+    ? { replies: [await applySubscriptionCommand(command, message.chatId, deps)], chat: undefined }
+    : await replyTo(message, deps);
+  if (!client) {
     return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: false, chat } };
   }
 
-  const client = createWahaClient(deps.waha);
+  await ack;
   try {
     for (const text of replies) await client.sendText(message.chatId, text);
   } catch (error) {

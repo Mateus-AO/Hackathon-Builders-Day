@@ -75,4 +75,50 @@ describe("WhatsApp subscriber store", () => {
     await store.add("553198641824@c.us");
     expect(await store.list()).toEqual(["553198641824@c.us"]);
   });
+
+  it("in memory, removes one chat and clears all", async () => {
+    const store = createMemorySubscriberStore();
+    await store.add("5521911111111@c.us");
+    await store.add("5521922222222@c.us");
+    await store.add("5521933333333@c.us");
+
+    await store.remove(" 5521922222222@c.us ");
+    expect(await store.list()).toEqual(["5521911111111@c.us", "5521933333333@c.us"]);
+
+    await store.clear();
+    expect(await store.list()).toEqual([]);
+  });
+
+  it("in Redis, opts out with SREM and wipes the set with DEL", async () => {
+    const members = new Set<string>();
+    const { fetch, calls } = fakeRedis((command) => {
+      const [name, , member] = command.map(String);
+      if (name === "SADD") members.add(member!);
+      else if (name === "SREM") members.delete(member!);
+      else if (name === "DEL") members.clear();
+      else if (name === "SMEMBERS") return Response.json({ result: [...members] });
+      else return Response.json({ error: "unexpected command" });
+      return Response.json({ result: 1 });
+    });
+    const instanceA = createRedisSubscriberStore(redis, createMemorySubscriberStore(), fetch, silent);
+    const instanceB = createRedisSubscriberStore(redis, createMemorySubscriberStore(), fetch, silent);
+
+    await instanceA.add("5521911111111@c.us");
+    await instanceA.add("5521922222222@c.us");
+    await instanceB.remove("5521911111111@c.us");
+    expect(await instanceA.list()).toEqual(["5521922222222@c.us"]);
+
+    await instanceB.clear();
+    expect(await instanceA.list()).toEqual([]);
+    expect(calls.map((c) => c.command)).toContainEqual(["SREM", SUBSCRIBERS_KEY, "5521911111111@c.us"]);
+    expect(calls.map((c) => c.command)).toContainEqual(["DEL", SUBSCRIBERS_KEY]);
+  });
+
+  it("in Redis, throws when remove or clear fail, so an opt-out is never silently lost", async () => {
+    const { fetch } = fakeRedis(() => new Response("down", { status: 500 }));
+    const store = createRedisSubscriberStore(redis, createMemorySubscriberStore(), fetch, silent);
+
+    await expect(store.remove("553198641824@c.us")).rejects.toThrow("Redis respondeu 500");
+    await expect(store.clear()).rejects.toThrow("Redis respondeu 500");
+  });
 });
