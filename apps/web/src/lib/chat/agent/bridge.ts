@@ -52,6 +52,23 @@ async function call<T>(
   return parser.parse(output);
 }
 
+export const HELLO_QUESTION = "Mande um Oi com o horario de agora";
+
+/**
+ * Pergunta do botão de teste. O CLI roda sem ferramentas e não sabe a hora, então ela vai no sistema.
+ * Usa o passo `explain`, que a ponte já aceita.
+ */
+export async function askHello(config: BridgeConfig, now: Date, signal: AbortSignal): Promise<string> {
+  const time = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(now);
+  const system = `Responda em português, em uma frase curta. Agora são ${time} no Rio de Janeiro.`;
+  const { message } = await call(config, "explain", system, EXPLAIN_JSON_SCHEMA, HELLO_QUESTION, explanationSchema, signal);
+  return toPlainText(message);
+}
+
 export function createBridgeProvider(config: BridgeConfig): AgentProvider {
   return {
     name: "bridge",

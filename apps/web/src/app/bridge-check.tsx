@@ -3,11 +3,38 @@
 import { useState } from "react";
 import type { BridgeHealthResult } from "@/lib/chat/agent/bridge-health";
 
-type CheckState =
-  | { phase: "idle" }
-  | { phase: "checking" }
-  | { phase: "done"; result: BridgeHealthResult }
-  | { phase: "error" };
+type Answer = { ok: true; message: string } | { ok: false };
+
+type CheckState = {
+  running: boolean;
+  /** `null` = a consulta ao servidor falhou. */
+  connection?: BridgeHealthResult | null;
+  answer?: Answer;
+  totalMs?: number;
+};
+
+async function checkConnection(): Promise<BridgeHealthResult | null> {
+  try {
+    const response = await fetch("/api/bridge/health", { cache: "no-store" });
+    const data: unknown = response.ok ? await response.json() : null;
+    return isBridgeHealthResult(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function askHaiku(): Promise<Answer> {
+  try {
+    const response = await fetch("/api/bridge/hello", { method: "POST", cache: "no-store" });
+    const data: unknown = response.ok ? await response.json() : null;
+    if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
+      return { ok: true, message: data.message };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
 
 function isBridgeHealthResult(value: unknown): value is BridgeHealthResult {
   if (!value || typeof value !== "object" || !("status" in value)) return false;
@@ -51,54 +78,42 @@ function formatResult(result: BridgeHealthResult): string {
 }
 
 export function BridgeCheckButton() {
-  const [state, setState] = useState<CheckState>({ phase: "idle" });
+  const [state, setState] = useState<CheckState>({ running: false });
+  const { running, connection, answer, totalMs } = state;
 
   async function handleClick() {
-    setState({ phase: "checking" });
-    try {
-      const response = await fetch("/api/bridge/health", { cache: "no-store" });
-      if (!response.ok) {
-        setState({ phase: "error" });
-        return;
-      }
-      const data: unknown = await response.json();
-      if (!isBridgeHealthResult(data)) {
-        setState({ phase: "error" });
-        return;
-      }
-      setState({ phase: "done", result: data });
-    } catch {
-      setState({ phase: "error" });
-    }
+    const began = performance.now();
+    setState({ running: true });
+    const connection = await checkConnection();
+    setState({ running: true, connection });
+    const answer = await askHaiku();
+    setState({ running: false, connection, answer, totalMs: Math.round(performance.now() - began) });
   }
 
-  const checking = state.phase === "checking";
-
   return (
-    <div style={{ marginTop: 16, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+    <div style={{ marginTop: 16, fontSize: 14 }}>
       <button
         type="button"
         onClick={handleClick}
-        disabled={checking}
+        disabled={running}
         style={{
           padding: "8px 14px",
           fontSize: 14,
           fontFamily: "inherit",
-          cursor: checking ? "wait" : "pointer",
+          cursor: running ? "wait" : "pointer",
         }}
       >
-        {checking ? "Testando..." : "Testar conexão Tailscale (temporário)"}
+        {running ? "Testando..." : "Testar Haiku via Tailscale (temporário)"}
       </button>
-      {state.phase === "done" && (
-        <span role="status" style={{ fontSize: 14 }}>
-          {formatResult(state.result)}
-        </span>
-      )}
-      {state.phase === "error" && (
-        <span role="status" style={{ fontSize: 14 }}>
-          Não foi possível consultar o servidor.
-        </span>
-      )}
+      <div role="status">
+        {answer && (
+          <p>{answer.ok ? answer.message : "O Haiku não respondeu."}</p>
+        )}
+        {totalMs !== undefined && <p>Tempo total: {totalMs} ms</p>}
+        {connection !== undefined && (
+          <p>{connection ? formatResult(connection) : "Não foi possível consultar o servidor."}</p>
+        )}
+      </div>
     </div>
   );
 }

@@ -32,6 +32,6 @@ Tempos medidos em 28/11 com Haiku: extrair de 3,7 a 4,1 s, explicar de 5,7 a 6,5
 
 ## Remover depois da hackathon
 
-1. Apague `tools/agent-bridge/`, `apps/web/src/lib/chat/agent/bridge.ts`, `apps/web/src/lib/chat/agent/bridge-health.ts`, `apps/web/src/lib/chat/agent/bridge-health.test.ts`, `apps/web/src/app/api/bridge/health/`, `apps/web/src/app/bridge-check.tsx`, tire o `<BridgeCheckButton />` de `apps/web/src/app/page.tsx` e tire o ramo `bridge` de `createAgentLinks` em `apps/web/src/lib/chat/agent/chain.ts`.
+1. Apague `tools/agent-bridge/`, `apps/web/src/lib/chat/agent/bridge.ts`, `apps/web/src/lib/chat/agent/bridge-health.ts`, `apps/web/src/lib/chat/agent/bridge-health.test.ts`, `apps/web/src/app/api/bridge/health/`, `apps/web/src/app/api/bridge/hello/`, `apps/web/src/app/bridge-check.tsx`, tire o `<BridgeCheckButton />` de `apps/web/src/app/page.tsx` e tire o ramo `bridge` de `createAgentLinks` em `apps/web/src/lib/chat/agent/chain.ts`.
 2. Apague `AGENT_BRIDGE_URL` e `AGENT_BRIDGE_SECRET` na Vercel e faça um redeploy.
 3. Desligue o túnel e libere o domínio no painel do ngrok.
