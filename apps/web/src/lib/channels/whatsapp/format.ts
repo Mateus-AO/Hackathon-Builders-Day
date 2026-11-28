@@ -25,20 +25,20 @@ function stationName(name: string): string {
   return name.replace(/^(Metrô|VLT)\s+/, "");
 }
 
-type Leg = { mode: RouteSegment["mode"]; line?: string; from: string; to: string; durationSeconds: number };
+type Ride = { mode: RouteSegment["mode"]; line?: string; from: string; to: string; durationSeconds: number };
 
-/** Junta os trechos seguidos do mesmo modo e linha em uma perna da viagem. */
-function toLegs(segments: readonly RouteSegment[]): Leg[] {
-  const legs: Leg[] = [];
+/** Junta os trechos seguidos do mesmo modo e linha em um único embarque (ou caminhada). */
+function toRides(segments: readonly RouteSegment[]): Ride[] {
+  const rides: Ride[] = [];
   for (const seg of segments) {
     const line = seg.mode === "walk" ? undefined : seg.line;
-    const last = legs.at(-1);
+    const last = rides.at(-1);
     if (last && last.mode === seg.mode && last.line === line) {
       last.to = seg.to.name ?? last.to;
       last.durationSeconds += seg.durationSeconds;
       continue;
     }
-    legs.push({
+    rides.push({
       mode: seg.mode,
       line,
       from: seg.from.name ?? "",
@@ -46,13 +46,13 @@ function toLegs(segments: readonly RouteSegment[]): Leg[] {
       durationSeconds: seg.durationSeconds,
     });
   }
-  return legs;
+  return rides;
 }
 
-function describeLeg(leg: Leg): string {
-  if (leg.mode === "walk") return `${MODE_ICON.walk} ${minutes(leg.durationSeconds)}`;
-  const line = leg.mode === "bus" ? `Ônibus ${leg.line}` : leg.line;
-  return `${MODE_ICON[leg.mode]} ${line} (${stationName(leg.from)} → ${stationName(leg.to)})`;
+function describeRide(ride: Ride): string {
+  if (ride.mode === "walk") return `${MODE_ICON.walk} ${minutes(ride.durationSeconds)}`;
+  const line = ride.mode === "bus" ? `Ônibus ${ride.line}` : ride.line;
+  return `${MODE_ICON[ride.mode]} ${line} (${stationName(ride.from)} → ${stationName(ride.to)})`;
 }
 
 /** Uma rota que ganha várias categorias aparece uma vez só, com as categorias juntas. */
@@ -93,7 +93,7 @@ export function formatRoutesMessage(
     blocks.push(
       [
         `${icons} *${labels}* · ${minutes(route.durationSeconds)} · ${reais(route.fareCents)}`,
-        toLegs(route.segments).map(describeLeg).join(" → "),
+        toRides(route.segments).map(describeRide).join(" → "),
         ...reasons.map((r) => `• _${r}_`),
       ].join("\n"),
     );

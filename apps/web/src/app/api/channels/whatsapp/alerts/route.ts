@@ -1,7 +1,6 @@
-import { timingSafeEqual } from "node:crypto";
-import { alertRecipientsFromEnv, broadcastProactiveAlert } from "@/lib/channels/whatsapp/alerts";
+import { alertRecipientsFromEnv, type ProactiveAlert, sendProactiveAlert } from "@/lib/channels/whatsapp/alerts";
 import { appUrlFromEnv, isDryRun } from "@/lib/channels/whatsapp/env";
-import { wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
+import { secretsMatch, wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,20 +9,18 @@ export const maxDuration = 30;
 function hasValidToken(request: Request): boolean {
   const expected = process.env.ALERTS_TOKEN?.trim();
   const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  if (!expected || !given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return Boolean(expected && given && secretsMatch(given, expected));
 }
 
-function parseAlert(body: unknown): { title: string; message: string; chatIds?: string[] } | undefined {
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function parseAlert(body: unknown): (ProactiveAlert & { chatIds?: string[] }) | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const { title, message, chatIds } = body as Record<string, unknown>;
   if (typeof title !== "string" || !title.trim() || typeof message !== "string" || !message.trim()) return undefined;
-  if (chatIds !== undefined && !(Array.isArray(chatIds) && chatIds.every((id) => typeof id === "string"))) {
-    return undefined;
-  }
-  return { title, message, chatIds: chatIds as string[] | undefined };
+  if (chatIds === undefined) return { title, message };
+  return isStringArray(chatIds) ? { title, message, chatIds } : undefined;
 }
 
 /**
@@ -46,7 +43,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "WAHA_BASE_URL e WAHA_API_KEY não configurados" }, { status: 503 });
   }
 
-  const result = await broadcastProactiveAlert(alert, {
+  const result = await sendProactiveAlert(alert, {
     waha,
     recipients: alert.chatIds ?? alertRecipientsFromEnv(),
     appUrl: appUrlFromEnv(),

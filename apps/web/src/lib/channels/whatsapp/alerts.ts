@@ -3,14 +3,14 @@ import { createWahaClient, type WahaConfig } from "./waha";
 
 export type { ProactiveAlert };
 
-export type BroadcastDeps = {
+export type ProactiveAlertDeps = {
   /** Ausente: dry run, devolve o texto e os destinatários sem enviar. */
   waha?: WahaConfig;
   recipients: readonly string[];
   appUrl: string;
 };
 
-export type BroadcastResult = {
+export type ProactiveAlertResult = {
   text: string;
   recipients: string[];
   sent: string[];
@@ -29,10 +29,10 @@ export function alertRecipientsFromEnv(env: NodeJS.ProcessEnv = process.env): st
  * Envia pelo WhatsApp um alerta que o gestor aprovou no modo Gestor Público (Trilha 1, Nível 3).
  * Um chat que falha não impede os outros.
  */
-export async function broadcastProactiveAlert(alert: ProactiveAlert, deps: BroadcastDeps): Promise<BroadcastResult> {
+export async function sendProactiveAlert(alert: ProactiveAlert, deps: ProactiveAlertDeps): Promise<ProactiveAlertResult> {
   const text = formatProactiveAlert(alert, deps.appUrl);
   const recipients = [...new Set(deps.recipients)];
-  const result: BroadcastResult = { text, recipients, sent: [], failed: [] };
+  const result: ProactiveAlertResult = { text, recipients, sent: [], failed: [] };
   if (!deps.waha) return result;
 
   const client = createWahaClient(deps.waha);

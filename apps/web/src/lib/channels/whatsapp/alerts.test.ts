@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { broadcastProactiveAlert } from "./alerts";
+import { sendProactiveAlert } from "./alerts";
 
 const alert = {
   title: "Interdição na Av. Presidente Vargas",
@@ -17,10 +17,10 @@ function fakeWaha(failFor: string[] = []) {
   return { sent, config: { baseUrl: "https://waha.test", apiKey: "k", session: "default", fetch } };
 }
 
-describe("broadcastProactiveAlert", () => {
+describe("sendProactiveAlert", () => {
   it("sends the approved alert to every subscribed chat, once each", async () => {
     const waha = fakeWaha();
-    const result = await broadcastProactiveAlert(alert, {
+    const result = await sendProactiveAlert(alert, {
       waha: waha.config,
       recipients: ["5521911111111@c.us", "5521922222222@c.us", "5521911111111@c.us"],
       appUrl: "https://app.test",
@@ -36,7 +36,7 @@ describe("broadcastProactiveAlert", () => {
 
   it("keeps sending to the others when one chat fails", async () => {
     const waha = fakeWaha(["5521911111111@c.us"]);
-    const result = await broadcastProactiveAlert(alert, {
+    const result = await sendProactiveAlert(alert, {
       waha: waha.config,
       recipients: ["5521911111111@c.us", "5521922222222@c.us"],
       appUrl: "https://app.test",
@@ -46,7 +46,7 @@ describe("broadcastProactiveAlert", () => {
   });
 
   it("previews the text and recipients without sending in a dry run", async () => {
-    const result = await broadcastProactiveAlert(alert, {
+    const result = await sendProactiveAlert(alert, {
       recipients: ["5521911111111@c.us"],
       appUrl: "https://app.test",
     });

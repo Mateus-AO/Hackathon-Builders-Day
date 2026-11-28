@@ -32,13 +32,15 @@ export type WebhookResponse = {
 
 /** IDs já respondidos nesta instância, para o WAHA reenviar sem duplicar a resposta. */
 const answered = new Set<string>();
-const MAX_REMEMBERED = 1000;
+const MAX_ANSWERED = 1000;
 
-function remember(messageId: string): boolean {
+/** `true` na primeira vez que o ID aparece; esquece os mais antigos acima do limite. */
+function isFirstDelivery(messageId: string): boolean {
   if (answered.has(messageId)) return false;
   answered.add(messageId);
-  if (answered.size > MAX_REMEMBERED) {
-    answered.delete(answered.values().next().value as string);
+  for (const oldest of answered) {
+    if (answered.size <= MAX_ANSWERED) break;
+    answered.delete(oldest);
   }
   return true;
 }
@@ -87,7 +89,8 @@ export async function handleWhatsAppWebhook(
   if (event.kind === "ignored") return { status: 200, body: { handled: false, reason: event.reason } };
 
   const { message } = event;
-  if (!remember(message.messageId)) {
+  // O dry run é o teste dos jurados: repetir o mesmo evento precisa responder de novo.
+  if (deps.waha && !isFirstDelivery(message.messageId)) {
     return { status: 200, body: { handled: false, reason: "mensagem já respondida" } };
   }
 

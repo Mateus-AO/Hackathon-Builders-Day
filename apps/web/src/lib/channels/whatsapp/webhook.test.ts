@@ -198,10 +198,20 @@ describe("WhatsApp webhook", () => {
 
   it("answers a redelivered message only once", async () => {
     const { agent, inputs } = fakeAgent();
+    const waha = fakeWaha();
     const body = wahaEvent({ body: "de Copacabana para o Maracanã" });
-    await handleWhatsAppWebhook(body, noHeaders, deps({ agent }));
-    await handleWhatsAppWebhook(body, noHeaders, deps({ agent }));
+    await handleWhatsAppWebhook(body, noHeaders, deps({ agent, waha: waha.config }));
+    await handleWhatsAppWebhook(body, noHeaders, deps({ agent, waha: waha.config }));
     expect(inputs).toHaveLength(1);
+    expect(waha.sent).toHaveLength(1);
+  });
+
+  it("answers the same dry-run test event every time it is replayed", async () => {
+    const body = wahaEvent({ body: "de Copacabana para o Maracanã" });
+    const first = await handleWhatsAppWebhook(body, noHeaders, deps());
+    const second = await handleWhatsAppWebhook(body, noHeaders, deps());
+    expect(first.body.handled).toBe(true);
+    expect(second.body.handled).toBe(true);
   });
 
   it("returns the replies without sending them in a dry run (no WAHA configured)", async () => {

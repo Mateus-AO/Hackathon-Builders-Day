@@ -94,10 +94,16 @@ export function parseWahaEvent(body: unknown): ParsedWahaEvent | undefined {
   };
 }
 
+/** Compara segredos em tempo constante. */
+export function secretsMatch(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** Confere o `X-Webhook-Hmac` (HMAC-SHA512 do corpo cru, em hex) que o WAHA envia. */
 export function isValidWahaSignature(rawBody: string, signature: string | null, key: string): boolean {
   if (!signature) return false;
-  const expected = Buffer.from(createHmac("sha512", key).update(rawBody).digest("hex"));
-  const given = Buffer.from(signature.trim().toLowerCase());
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  const expected = createHmac("sha512", key).update(rawBody).digest("hex");
+  return secretsMatch(signature.trim().toLowerCase(), expected);
 }
