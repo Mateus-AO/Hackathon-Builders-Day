@@ -9,22 +9,37 @@ export type WahaConfig = {
   fetch?: typeof globalThis.fetch;
 };
 
-export type WahaClient = { sendText(chatId: string, text: string): Promise<void> };
+export type WahaClient = {
+  sendText(chatId: string, text: string): Promise<void>;
+  react(messageId: string, reaction: string): Promise<void>;
+};
 
 const SEND_TIMEOUT_MS = 8000;
 
 export function createWahaClient(config: WahaConfig): WahaClient {
   const doFetch = config.fetch ?? globalThis.fetch;
+  const headers = { "Content-Type": "application/json", "X-Api-Key": config.apiKey };
   return {
     async sendText(chatId, text) {
       const res = await doFetch(`${config.baseUrl}/api/sendText`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Api-Key": config.apiKey },
+        headers,
         body: JSON.stringify({ session: config.session, chatId, text }),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new Error(`WAHA sendText ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      }
+    },
+    async react(messageId, reaction) {
+      const res = await doFetch(`${config.baseUrl}/api/reaction`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ session: config.session, messageId, reaction }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        throw new Error(`WAHA reaction ${res.status}: ${(await res.text()).slice(0, 200)}`);
       }
     },
   };

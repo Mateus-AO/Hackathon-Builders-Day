@@ -7,7 +7,7 @@ import { createMemoryChatStore } from "@/lib/chat/store";
 import { createMemoryDeduper } from "./dedupe";
 import { OPT_IN_CONFIRMED, OPT_OUT_CONFIRMED, SUBSCRIPTION_FAILED } from "./format";
 import { createMemorySubscriberStore } from "./subscribers";
-import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, type WhatsAppDeps } from "./webhook";
+import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, RECEIVED_REACTION, type WhatsAppDeps } from "./webhook";
 
 const APP_URL = "https://app.test";
 
@@ -99,18 +99,34 @@ function fakeChat(answer: (input: ChatRequest) => ChatResponse = () => routesRes
 }
 
 type SentRequest = { url: string; headers: Record<string, string>; body: { session: string; chatId: string; text: string } };
+type ReactionRequest = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: { session: string; messageId: string; reaction: string };
+};
 
-function fakeWaha() {
+function fakeWaha(options: { failReaction?: boolean } = {}) {
   const sent: SentRequest[] = [];
+  const reactions: ReactionRequest[] = [];
+  const order: ("reaction" | "sendText")[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    sent.push({
-      url: String(input),
-      headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: JSON.parse(String(init?.body)),
-    });
+    const url = String(input);
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const body = JSON.parse(String(init?.body));
+    if (url.endsWith("/api/reaction")) {
+      order.push("reaction");
+      reactions.push({ method: init?.method ?? "GET", url, headers, body });
+      if (options.failReaction) {
+        return new Response("upstream error", { status: 500 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    order.push("sendText");
+    sent.push({ url, headers, body });
     return new Response(JSON.stringify({ id: "sent" }), { status: 201 });
   };
-  return { sent, config: { baseUrl: "https://waha.test", apiKey: "secret-key", session: "default", fetch } };
+  return { sent, reactions, order, config: { baseUrl: "https://waha.test", apiKey: "secret-key", session: "default", fetch } };
 }
 
 let messageCounter = 0;
@@ -238,6 +254,7 @@ describe("WhatsApp webhook", () => {
     expect(res.status).toBe(200);
     expect(inputs).toEqual([]);
     expect(waha.sent).toEqual([]);
+    expect(waha.reactions).toEqual([]);
   });
 
   it("tells the passenger it only understands text and location when they send audio", async () => {
@@ -257,6 +274,7 @@ describe("WhatsApp webhook", () => {
     await handleWhatsAppWebhook(body, noHeaders, deps({ chat, waha: waha.config, isFirstDelivery }));
     expect(inputs).toHaveLength(1);
     expect(waha.sent).toHaveLength(1);
+    expect(waha.reactions).toHaveLength(1);
   });
 
   it("answers the same dry-run test event every time it is replayed", async () => {
@@ -285,6 +303,7 @@ describe("WhatsApp webhook", () => {
     expect(res.status).toBe(200);
     expect(inputs).toEqual([]);
     expect(waha.sent).toEqual([]);
+    expect(waha.reactions).toEqual([]);
   });
 
   it("answers 429 to a dry run over the rate limit", async () => {
@@ -300,6 +319,46 @@ describe("WhatsApp webhook", () => {
     const res = await handleWhatsAppWebhook(wahaEvent({ body: "oi" }), noHeaders, deps({ chat, waha: waha.config }));
     expect(res.status).toBe(200);
     expect(waha.sent[0]!.body.text).toMatch(/Desculpa/);
+  });
+
+  describe("thumbs-up reaction on received messages", () => {
+    it("reacts with a thumbs up via PUT /api/reaction before sending the reply", async () => {
+      const waha = fakeWaha();
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ id: "false_5521999999999@c.us_ABC123", body: "de Copacabana para o Maracanã" }),
+        noHeaders,
+        deps({ waha: waha.config }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(waha.reactions).toEqual([
+        {
+          method: "PUT",
+          url: "https://waha.test/api/reaction",
+          headers: { "content-type": "application/json", "x-api-key": "secret-key" },
+          body: {
+            session: "default",
+            messageId: "false_5521999999999@c.us_ABC123",
+            reaction: RECEIVED_REACTION,
+          },
+        },
+      ]);
+      expect(waha.order).toEqual(["reaction", "sendText"]);
+    });
+
+    it("still sends the text reply when WAHA reaction fails", async () => {
+      const waha = fakeWaha({ failReaction: true });
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ body: "de Copacabana para o Maracanã" }),
+        noHeaders,
+        deps({ waha: waha.config }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body.sent).toBe(true);
+      expect(waha.reactions).toHaveLength(1);
+      expect(waha.sent).toHaveLength(1);
+    });
   });
 
   describe("with an HMAC key", () => {
