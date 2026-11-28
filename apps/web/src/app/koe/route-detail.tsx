@@ -1,0 +1,112 @@
+"use client";
+
+import type { ChatResponse, RankedRoute, RouteSegment } from "@/domain/types";
+import { SimulatedNote } from "./simulated-note";
+import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, modeName, placeName, toLegs, walkSeconds } from "./format";
+
+function endName(segment: RouteSegment, end: "from" | "to", fallback: string): string {
+  return placeName(segment[end].name, fallback);
+}
+
+export function RouteDetail({ route, answer, onBack }: { route: RankedRoute; answer: ChatResponse; onBack: () => void }) {
+  const origin = placeName(answer.request?.origin.name, "Você");
+  const destination = placeName(answer.request?.destination.name, "Destino");
+  const segs = route.segments;
+  const legs = toLegs(segs);
+  const transfers = Math.max(0, legs.filter((l) => l.first.mode !== "walk").length - 1);
+
+  return (
+    <div className="koe-screen">
+      <header className="koe-header">
+        <div className="koe-header-row start">
+          <button type="button" className="koe-back" onClick={onBack} aria-label="Voltar para as rotas">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m15 6-6 6 6 6" />
+            </svg>
+          </button>
+          <h1 className="koe-route-title" aria-label={`De ${origin} para ${destination}`}>
+            <span>{origin}</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 4v16M6 14l6 6 6-6" />
+            </svg>
+            <span>{destination}</span>
+          </h1>
+        </div>
+        <dl className="koe-stats">
+          <div>
+            <dt>Tempo</dt>
+            <dd>{minutes(route.durationSeconds)}</dd>
+          </div>
+          <div>
+            <dt>Passagem</dt>
+            <dd>{fare(route.fareCents)}</dd>
+          </div>
+          <div>
+            <dt>A pé</dt>
+            <dd>{minutes(walkSeconds(segs))}</dd>
+          </div>
+        </dl>
+      </header>
+
+      <main className="koe-main">
+        <p className="koe-card-kicker">
+          {CATEGORY_LABEL[route.category]} · {transfers === 0 ? "sem baldeação" : transfers === 1 ? "1 baldeação" : `${transfers} baldeações`}
+        </p>
+        {answer.sources.signals === "stub" && <SimulatedNote />}
+
+        <ol className="koe-diagram" aria-label="Passo a passo">
+          {legs.map((leg, i) => {
+            const s = leg.first;
+            const c = lineColor(s);
+            const first = i === 0;
+            return (
+              <li key={leg.key} className="koe-step">
+                <div className="koe-stop">
+                  <span className="koe-node" style={{ borderColor: first ? "var(--koe-primary)" : s.mode === "walk" ? "#9396b3" : c.bg }} />
+                  <span className="koe-stop-name">{first ? origin : endName(s, "from", "Parada")}</span>
+                </div>
+                <div className="koe-leg">
+                  <span className={`koe-rail ${s.mode === "walk" ? "walk" : ""}`} style={s.mode === "walk" ? undefined : { background: c.bg }} />
+                  <div className="koe-leg-text">
+                    {s.mode === "walk" ? (
+                      <span>Ande {minutes(leg.durationSeconds)}</span>
+                    ) : (
+                      <>
+                        <span className="koe-leg-head">
+                          <span className="koe-badge" style={{ background: c.bg, color: c.ink }}>
+                            {lineLabel(s)}
+                          </span>
+                          {modeName(s.mode)} · {minutes(leg.durationSeconds)}
+                        </span>
+                        <span className="koe-leg-sub">
+                          {leg.hops === 1 ? "1 parada" : `${leg.hops} paradas`} · desça em {endName(leg.last, "to", "parada seguinte")}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+          <li className="koe-step">
+            <div className="koe-stop">
+              <span className="koe-node end" />
+              <span className="koe-stop-name">{destination}</span>
+            </div>
+          </li>
+        </ol>
+
+        {route.reasons.length > 0 && (
+          <section className="koe-why">
+            <h2>Por que esta rota</h2>
+            <ul>
+              {route.reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

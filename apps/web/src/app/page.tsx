@@ -1,11 +1,14 @@
 import { BridgeCheckButton } from "./bridge-check";
+import { KoeApp } from "./koe/koe-app";
 
 export default function Home() {
   return (
-    <main>
-      <h1>Rotas Rio</h1>
-      <p>Em construção no Builders Day 1565 × Taicor. A busca de rotas ainda não está disponível.</p>
-      <BridgeCheckButton />
-    </main>
+    <>
+      <KoeApp />
+      <details className="koe-dev">
+        <summary>Diagnóstico da ponte do agente</summary>
+        <BridgeCheckButton />
+      </details>
+    </>
   );
 }
