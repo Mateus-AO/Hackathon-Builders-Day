@@ -24,13 +24,13 @@ function userId(): string {
   return id;
 }
 
-async function ask(text: string, location: LatLng | undefined): Promise<ChatResponse | string> {
+async function ask(text: string, location: LatLng | undefined, cancel: AbortSignal): Promise<ChatResponse | string | null> {
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ channel: "web", userId: userId(), text, location }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.any([cancel, AbortSignal.timeout(TIMEOUT_MS)]),
     });
     const data: unknown = await res.json().catch(() => null);
     if (!res.ok) {
@@ -39,18 +39,19 @@ async function ask(text: string, location: LatLng | undefined): Promise<ChatResp
     }
     return data as ChatResponse;
   } catch (cause) {
+    if (cancel.aborted) return null;
     if (cause instanceof DOMException && cause.name === "TimeoutError") return "O koé demorou demais para responder. Tente de novo.";
     return "Sem conexão com o koé. Confira a internet e tente de novo.";
   }
 }
 
-async function askRoutes(origin: Place, destination: Place): Promise<ChatResponse | string> {
+async function askRoutes(origin: Place, destination: Place, cancel: AbortSignal): Promise<ChatResponse | string | null> {
   try {
     const res = await fetch("/api/routes", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ origin, destination }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.any([cancel, AbortSignal.timeout(TIMEOUT_MS)]),
     });
     const data: unknown = await res.json().catch(() => null);
     if (!res.ok) {
@@ -59,6 +60,7 @@ async function askRoutes(origin: Place, destination: Place): Promise<ChatRespons
     }
     return data as ChatResponse;
   } catch (cause) {
+    if (cancel.aborted) return null;
     if (cause instanceof DOMException && cause.name === "TimeoutError") return "O Koé demorou demais para responder. Tente de novo.";
     return "Sem conexão com o Koé. Confira a internet e tente de novo.";
   }
@@ -73,6 +75,8 @@ export function useChat() {
   // Guardas em ref: os botões podem chamar `send` com um estado antigo na closure.
   const busyRef = useRef(false);
   const gpsRef = useRef<Gps>(gps);
+  const reqIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const say = useCallback((text: string) => setTurns((t) => [...t, { from: "koe", text }]), []);
 
@@ -80,14 +84,19 @@ export function useChat() {
     async (message: string, location?: LatLng) => {
       const clean = message.trim();
       if (!clean || busyRef.current) return;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const myId = ++reqIdRef.current;
       busyRef.current = true;
       setBusy(true);
       setTurns((t) => [...t, { from: "user", text: clean }]);
       const g = gpsRef.current;
       const loc = location ?? (g.state === "on" && g.inRio ? g.location : undefined);
       start();
-      const res = await ask(clean, loc);
+      const res = await ask(clean, loc, controller.signal);
+      if (reqIdRef.current !== myId || res === null) return;
       await finish();
+      if (reqIdRef.current !== myId) return;
       busyRef.current = false;
       setBusy(false);
       if (typeof res === "string") return say(res);
@@ -131,6 +140,9 @@ export function useChat() {
   const loadByCoords = useCallback(
     async (origin: Place, destination: Place) => {
       if (busyRef.current) return;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const myId = ++reqIdRef.current;
       busyRef.current = true;
       setBusy(true);
       const from = origin.name?.trim() || "origem";
@@ -138,8 +150,10 @@ export function useChat() {
       setTurns([{ from: "user", text: `De ${from} para ${to}` }]);
       setAnswer(null);
       start();
-      const res = await askRoutes(origin, destination);
+      const res = await askRoutes(origin, destination, controller.signal);
+      if (reqIdRef.current !== myId || res === null) return;
       await finish();
+      if (reqIdRef.current !== myId) return;
       busyRef.current = false;
       setBusy(false);
       if (typeof res === "string") return say(res);
@@ -150,6 +164,11 @@ export function useChat() {
   );
 
   const reset = useCallback(() => {
+    reqIdRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    busyRef.current = false;
+    setBusy(false);
     setTurns([]);
     setAnswer(null);
   }, []);
