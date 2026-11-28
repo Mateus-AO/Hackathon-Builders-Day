@@ -1,0 +1,290 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type * as Leaflet from "leaflet";
+import "leaflet/dist/leaflet.css";
+import type { AvoidedClosureInfo, LatLng, Place, RankedRoute, RouteSegment } from "@/domain/types";
+import { lineColor, lineLabel, modeName, placeName, rideLegs, toLegs } from "./format";
+import { Badge } from "./ui";
+
+const RIO_CENTER: [number, number] = [-22.9068, -43.1729];
+
+export type RouteMapProps = {
+  route: RankedRoute;
+  alternatives?: readonly RankedRoute[];
+  origin?: Place;
+  destination?: Place;
+  avoidedClosures?: readonly AvoidedClosureInfo[];
+  size?: "compact" | "tall";
+  onSelectRoute?: (route: RankedRoute) => void;
+};
+
+function segmentLatLngs(segment: RouteSegment): [number, number][] {
+  if (segment.geometry.length >= 2) {
+    return segment.geometry.map((p) => [p.lat, p.lng]);
+  }
+  return [
+    [segment.from.location.lat, segment.from.location.lng],
+    [segment.to.location.lat, segment.to.location.lng],
+  ];
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function pinIcon(L: typeof Leaflet, kind: "origin" | "destination", glyph: string): Leaflet.DivIcon {
+  return L.divIcon({
+    className: `koe-map-pin ${kind}`,
+    html: `<span>${glyph}</span>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  });
+}
+
+function closureIcon(L: typeof Leaflet): Leaflet.DivIcon {
+  return L.divIcon({
+    className: "koe-map-pin closure",
+    html: `<span aria-hidden="true">!</span>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+}
+
+function dedupeClosures(closures: readonly AvoidedClosureInfo[]): AvoidedClosureInfo[] {
+  const seen = new Set<string>();
+  const unique: AvoidedClosureInfo[] = [];
+  for (const c of closures) {
+    const key = `${c.location.lat.toFixed(4)},${c.location.lng.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(c);
+  }
+  return unique;
+}
+
+function distDeg(a: LatLng, b: LatLng): number {
+  return Math.hypot(a.lat - b.lat, a.lng - b.lng);
+}
+
+export function RouteMap({ route, alternatives, origin, destination, avoidedClosures = [], size = "tall", onSelectRoute }: RouteMapProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<Leaflet.Map | null>(null);
+  const layerRef = useRef<Leaflet.LayerGroup | null>(null);
+  const leafletRef = useRef<typeof Leaflet | null>(null);
+  const onSelectRef = useRef(onSelectRoute);
+  onSelectRef.current = onSelectRoute;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function mountAndDraw() {
+      const host = hostRef.current;
+      if (!host) return;
+
+      let L = leafletRef.current;
+      if (!L) {
+        const mod = await import("leaflet");
+        L = (mod.default ?? mod) as typeof Leaflet;
+        if (cancelled) return;
+        leafletRef.current = L;
+      }
+
+      if (!mapRef.current) {
+        const map = L.map(host, {
+          center: RIO_CENTER,
+          zoom: 12,
+          scrollWheelZoom: false,
+          attributionControl: true,
+        });
+        L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+          subdomains: "abcd",
+          maxZoom: 19,
+        }).addTo(map);
+        mapRef.current = map;
+        layerRef.current = L.layerGroup().addTo(map);
+      }
+
+      const map = mapRef.current;
+      const group = layerRef.current;
+      if (!map || !group) return;
+      group.clearLayers();
+
+      const boundsPoints: [number, number][] = [];
+
+      // 1. Rotas alternativas no fundo (clicáveis se houver callback).
+      if (alternatives) {
+        for (const alt of alternatives) {
+          if (alt.id === route.id) continue;
+          for (const seg of alt.segments) {
+            const pts = segmentLatLngs(seg);
+            const poly = L.polyline(pts, {
+              color: "#7b819e",
+              weight: 4,
+              opacity: 0.4,
+              dashArray: seg.mode === "walk" ? "4 6" : undefined,
+            }).addTo(group);
+            if (onSelectRef.current) {
+              poly.on("click", () => onSelectRef.current?.(alt));
+            }
+          }
+        }
+      }
+
+      // 2. Rota principal: caminhada tracejada, transporte com borda branca + cor oficial da linha.
+      for (const seg of route.segments) {
+        const pts = segmentLatLngs(seg);
+        boundsPoints.push(...pts);
+        if (seg.mode === "walk") {
+          L.polyline(pts, {
+            color: "#6b7094",
+            weight: 4,
+            opacity: 0.9,
+            dashArray: "6 8",
+            lineCap: "round",
+          })
+            .bindTooltip("Trecho a pé", { sticky: true })
+            .addTo(group);
+        } else {
+          const color = lineColor(seg).bg;
+          L.polyline(pts, {
+            color: "#ffffff",
+            weight: 9,
+            opacity: 0.9,
+            lineCap: "round",
+            lineJoin: "round",
+          }).addTo(group);
+          L.polyline(pts, {
+            color,
+            weight: 5,
+            opacity: 0.98,
+            lineCap: "round",
+            lineJoin: "round",
+          })
+            .bindTooltip(`${escapeHtml(modeName(seg.mode))} ${escapeHtml(lineLabel(seg))}`, { sticky: true })
+            .addTo(group);
+        }
+      }
+
+      // 3. Pontos de embarque/baldeação.
+      const legs = toLegs(route.segments);
+      for (const leg of legs) {
+        const first = leg.first;
+        if (first.mode === "walk") continue;
+        const color = lineColor(first).bg;
+        const boardLoc = first.from.location;
+        const alightLoc = leg.last.to.location;
+        L.circleMarker([boardLoc.lat, boardLoc.lng], {
+          radius: 5,
+          color,
+          weight: 3,
+          fillColor: "#ffffff",
+          fillOpacity: 1,
+        })
+          .bindTooltip(`Embarque ${escapeHtml(lineLabel(first))}: ${escapeHtml(placeName(first.from.name, "Parada"))}`)
+          .addTo(group);
+        L.circleMarker([alightLoc.lat, alightLoc.lng], {
+          radius: 5,
+          color,
+          weight: 3,
+          fillColor: "#ffffff",
+          fillOpacity: 1,
+        })
+          .bindTooltip(`Desembarque ${escapeHtml(lineLabel(first))}: ${escapeHtml(placeName(leg.last.to.name, "Parada"))}`)
+          .addTo(group);
+      }
+
+      // 4. Interdições evitadas.
+      const closures = dedupeClosures(avoidedClosures);
+      const originLoc = origin?.location ?? route.segments[0]?.from.location;
+      const destLoc = destination?.location ?? route.segments.at(-1)?.to.location;
+      for (const closure of closures) {
+        const pos: [number, number] = [closure.location.lat, closure.location.lng];
+        const reason = closure.reasons[0] ?? "Interdição ativa";
+        L.circleMarker(pos, {
+          radius: 16,
+          color: "#e5432d",
+          weight: 2,
+          fillColor: "#e5432d",
+          fillOpacity: 0.2,
+        }).addTo(group);
+        L.marker(pos, { icon: closureIcon(L) })
+          .bindPopup(`<strong>Interdição evitada</strong><br/>${escapeHtml(reason)}`)
+          .addTo(group);
+        if (originLoc && destLoc && (distDeg(closure.location, originLoc) < 0.04 || distDeg(closure.location, destLoc) < 0.04)) {
+          boundsPoints.push(pos);
+        }
+      }
+
+      // 5. Pinos de origem e destino.
+      if (originLoc) {
+        const pos: [number, number] = [originLoc.lat, originLoc.lng];
+        boundsPoints.push(pos);
+        L.marker(pos, { icon: pinIcon(L, "origin", "A") })
+          .bindTooltip(`Origem: ${escapeHtml(placeName(origin?.name, "Você"))}`)
+          .addTo(group);
+      }
+      if (destLoc) {
+        const pos: [number, number] = [destLoc.lat, destLoc.lng];
+        boundsPoints.push(pos);
+        L.marker(pos, { icon: pinIcon(L, "destination", "B") })
+          .bindTooltip(`Destino: ${escapeHtml(placeName(destination?.name, "Destino"))}`)
+          .addTo(group);
+      }
+
+      if (boundsPoints.length >= 2) {
+        map.fitBounds(L.latLngBounds(boundsPoints), { padding: [36, 36], maxZoom: 16 });
+      } else if (boundsPoints.length === 1) {
+        map.setView(boundsPoints[0]!, 14);
+      }
+      map.invalidateSize();
+    }
+
+    void mountAndDraw();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [route, alternatives, origin, destination, avoidedClosures]);
+
+  useEffect(() => {
+    return () => {
+      mapRef.current?.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+  }, []);
+
+  const rides = rideLegs(route.segments);
+  const closuresCount = dedupeClosures(avoidedClosures).length;
+
+  return (
+    <figure className={`koe-map-card ${size}`} aria-label="Mapa interativo da rota">
+      <div ref={hostRef} className="koe-map-canvas" />
+      <figcaption className="koe-map-legend">
+        <span className="koe-map-key">
+          <span className="koe-map-swatch origin" aria-hidden="true">A</span>
+          Origem
+        </span>
+        <span className="koe-map-key">
+          <span className="koe-map-swatch destination" aria-hidden="true">B</span>
+          Destino
+        </span>
+        {rides.map((l) => (
+          <Badge key={l.key} code={lineLabel(l.first)} {...lineColor(l.first)} />
+        ))}
+        <span className="koe-map-key">
+          <span className="koe-map-dash" aria-hidden="true" />
+          A pé
+        </span>
+        {closuresCount > 0 && (
+          <span className="koe-map-key bad">
+            <span className="koe-map-swatch closure" aria-hidden="true">!</span>
+            {closuresCount === 1 ? "1 interdição evitada" : `${closuresCount} interdições evitadas`}
+          </span>
+        )}
+      </figcaption>
+    </figure>
+  );
+}

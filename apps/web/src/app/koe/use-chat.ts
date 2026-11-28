@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import type { ChatResponse, LatLng } from "@/domain/types";
+import type { ChatResponse, LatLng, Place } from "@/domain/types";
 import { useProgress } from "./use-progress";
 
 export type Gps = { state: "off" } | { state: "asking" } | { state: "on"; location: LatLng; inRio: boolean } | { state: "denied" };
@@ -41,6 +41,26 @@ async function ask(text: string, location: LatLng | undefined): Promise<ChatResp
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "TimeoutError") return "O koé demorou demais para responder. Tente de novo.";
     return "Sem conexão com o koé. Confira a internet e tente de novo.";
+  }
+}
+
+async function askRoutes(origin: Place, destination: Place): Promise<ChatResponse | string> {
+  try {
+    const res = await fetch("/api/routes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ origin, destination }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const data: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = data && typeof data === "object" && "error" in data && typeof data.error === "string" ? data.error : null;
+      return msg ?? "Não consegui calcular rotas agora. Tente de novo em instantes.";
+    }
+    return data as ChatResponse;
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === "TimeoutError") return "O Koé demorou demais para responder. Tente de novo.";
+    return "Sem conexão com o Koé. Confira a internet e tente de novo.";
   }
 }
 
@@ -108,12 +128,33 @@ export function useChat() {
     [say],
   );
 
+  const loadByCoords = useCallback(
+    async (origin: Place, destination: Place) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setBusy(true);
+      const from = origin.name?.trim() || "origem";
+      const to = destination.name?.trim() || "destino";
+      setTurns([{ from: "user", text: `De ${from} para ${to}` }]);
+      setAnswer(null);
+      start();
+      const res = await askRoutes(origin, destination);
+      await finish();
+      busyRef.current = false;
+      setBusy(false);
+      if (typeof res === "string") return say(res);
+      say(res.message);
+      setAnswer(res);
+    },
+    [say, start, finish],
+  );
+
   const reset = useCallback(() => {
     setTurns([]);
     setAnswer(null);
   }, []);
 
-  return { busy, progress, gps, turns, answer, send, askGps, reset };
+  return { busy, progress, gps, turns, answer, send, loadByCoords, askGps, reset };
 }
 
 export type Chat = ReturnType<typeof useChat>;

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ChatResponse, RankedRoute, RouteSegment } from "@/domain/types";
+import { RouteMap } from "./route-map";
 import { Simulado } from "./ui";
 import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, modeName, placeName, toLegs, walkSeconds } from "./format";
 
@@ -53,6 +54,14 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
           {CATEGORY_LABEL[route.category]} · {transfers === 0 ? "sem baldeação" : transfers === 1 ? "1 baldeação" : `${transfers} baldeações`}
         </p>
         {answer.sources.signals === "stub" && <Simulado>Bloqueios e riscos desta versão são dados de exemplo, não informação ao vivo.</Simulado>}
+
+        <RouteMap
+          route={route}
+          origin={answer.request?.origin}
+          destination={answer.request?.destination}
+          avoidedClosures={answer.avoidedClosures}
+          size="tall"
+        />
 
         <ol className="koe-diagram" aria-label="Passo a passo">
           {legs.map((leg, i) => {
