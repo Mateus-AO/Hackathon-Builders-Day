@@ -11,6 +11,7 @@ import { Inicio } from "./inicio";
 import { MinhasRotas } from "./minhas-rotas";
 import { Riscos } from "./riscos";
 import { RouteDetail } from "./route-detail";
+import { parseRouteLink } from "./route-link";
 import { BottomNav, type Tab } from "./ui";
 import { useChat } from "./use-chat";
 import { Viagem } from "./viagem";
@@ -51,6 +52,14 @@ export function KoeApp() {
   useEffect(() => {
     document.documentElement.dataset.theme = settings.on.dark ? "dark" : "light";
   }, [settings.on.dark]);
+
+  const { loadByCoords } = chat;
+  useEffect(() => {
+    const deep = parseRouteLink(window.location.search);
+    if (!deep) return;
+    setOverlay({ kind: "busca" });
+    void loadByCoords(deep.origin, deep.destination);
+  }, [loadByCoords]);
 
   function openTrip(trip: SavedTrip, alternative: boolean) {
     chat.reset();
