@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   if (denied) return NextResponse.json({ error: "Token do gestor inválido" }, { status: 401 });
 
   const session = createSessionValue(user);
-  if (!session) return NextResponse.json({ error: "Sessão indisponível: configure GESTOR_TOKEN no servidor" }, { status: 503 });
+  if (!session) return NextResponse.json({ error: "Sessão indisponível: configure GESTOR_SESSION_SECRET ou GESTOR_TOKEN no servidor" }, { status: 503 });
   const res = NextResponse.json({ operator: user, passwordChecked: known.size > 0 });
   res.cookies.set(SESSION_COOKIE, session, sessionCookieOptions);
   return res;
