@@ -1,133 +1,157 @@
+"""Previsão de chegada de ônibus: heurística no traçado mais um LightGBM que corrige o resíduo.
+
+Treina nos sábados de `--historico` (cada chegadas-observadas-AAAA-MM-DD.csv.gz ao lado do
+gps-AAAA-MM-DD.jsonl.xz) e preenche os `--pedidos` usando só o GPS anterior a cada `feita_em`.
+Não usa rede, relógio nem dado externo.
+"""
 import argparse
 import bisect
 import collections
+import concurrent.futures as futures
 import csv
-import datetime as dt
-import gzip
-import io
-import json
-import math
-import os
-import statistics
-import sys
-import zipfile
+import hashlib
 from pathlib import Path
 
-# Pasta `mobilidade/` do repositório oficial do evento (ver README).
-OFFICIAL = Path(os.environ.get('MOBILIDADE_DIR') or Path(__file__).resolve().parent / 'dados' / 'mobilidade')
-sys.path.insert(0, str(OFFICIAL / 'scripts'))
-from baseline_previsao import abre_gps, dist_m, epoch, iso
+import numpy as np
+
+import trajeto
+from trajeto import ATRIBUTOS, CATEGORICOS, OFFICIAL, Historico, Instante, Rede, carregar_gps, epoch, iso  # noqa: F401
+
+AQUI = Path(__file__).resolve().parent
+HORIZONTE = 20 * 60
+# Instantes de treino, em segundos depois de 00:00 UTC: 13:30 a 14:12, de 3 em 3 minutos.
+INSTANTES = range(13 * 3600 + 30 * 60, 14 * 3600 + 13 * 60, 180)
+PROXIMOS = 15
+BASE = ATRIBUTOS.index('base')
+FALTA = ATRIBUTOS.index('falta_pontos')
 
 
-def load_network(path):
-    with zipfile.ZipFile(path) as z:
-        def rows(name):
-            with z.open(name) as f:
-                yield from csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
-        stops = {r['stop_id']: (float(r['stop_lat']), float(r['stop_lon'])) for r in rows('stops.txt')}
-        trip_shape = {}
-        shape_trip = {}
-        for r in rows('trips.txt'):
-            trip_shape[r['trip_id']] = r['shape_id']
-            shape_trip.setdefault(r['shape_id'], r['trip_id'])
-        chosen = set(shape_trip.values())
-        trip_stops = collections.defaultdict(list)
-        for r in rows('stop_times.txt'):
-            if r['trip_id'] in chosen and r['stop_id'] in stops:
-                trip_stops[r['trip_id']].append((int(r['stop_sequence']), r['stop_id']))
-        shapes = {shape: sorted(trip_stops[trip]) for shape, trip in shape_trip.items() if trip_stops[trip]}
-    return stops, shapes
+def caminho_do_gps(chegadas):
+    nome = chegadas.name.replace('chegadas-observadas-', 'gps-').replace('.csv.gz', '.jsonl.xz')
+    return chegadas.with_name(nome)
 
 
-def load_history(paths):
-    segments = collections.defaultdict(list)
-    for path in paths:
-        with gzip.open(path, 'rt', encoding='utf-8-sig', newline='') as f:
-            groups = collections.defaultdict(list)
-            for row in csv.DictReader(f):
-                try:
-                    groups[(row['id_veiculo'], row['shape_id'])].append((epoch(row['chegada_observada']), int(row['stop_sequence']), row['stop_id']))
-                except (ValueError, KeyError):
-                    continue
-        for (_, shape), arrivals in groups.items():
-            arrivals.sort()
-            for left, right in zip(arrivals, arrivals[1:]):
-                elapsed = right[0] - left[0]
-                if right[1] == left[1] + 1 and 0 < elapsed <= 600:
-                    segments[(shape, left[2], right[2])].append(elapsed)
-    return {key: statistics.median(values) for key, values in segments.items()}
+def pedidos_de_treino(instante):
+    """Próximos pontos à frente de cada veículo ativo e no trajeto, como nos pedidos oficiais."""
+    for veiculo, estado in instante.veiculos.items():
+        percurso = estado['trecho']
+        if percurso is None or percurso['fora_seguidos'] or instante.T - estado['ultimo'][0] > 300:
+            continue
+        distancias, ids = instante.rede.pontos(percurso['shape'])
+        inicio = bisect.bisect_right(distancias, percurso['no_trajeto'][-1][1] + 30)
+        for ponto in dict.fromkeys(ids[inicio:inicio + PROXIMOS]):
+            yield veiculo, ponto
 
 
-def load_gps(paths, vehicles):
-    gps = collections.defaultdict(list)
-    for path in paths:
-        with abre_gps(path) as f:
-            for line in f:
-                item = json.loads(line)
-                received = epoch(item['minuto_utc'])
-                for row in item['registros']:
-                    if row.get('id_veiculo') not in vehicles or row.get('latitude') is None or row.get('longitude') is None or not row.get('datetime'):
-                        continue
-                    observed = epoch(row['datetime'])
-                    if not received - 600 <= observed <= received + 120:
-                        continue
-                    gps[row['id_veiculo']].append((observed, received, row['latitude'], row['longitude'], row.get('shape_id') or ''))
-    for records in gps.values():
-        records.sort(key=lambda r: r[0])
-    return gps
+def exemplos_do_dia(gtfs, chegadas, outros):
+    """Matriz de atributos e tempo real até a chegada para um sábado de treino.
+
+    Os tempos históricos vêm dos `outros` sábados, para o alvo não entrar na própria mediana.
+    """
+    rede = Rede(gtfs)
+    historico = Historico(outros)
+    gps = carregar_gps([caminho_do_gps(chegadas)])
+    reais = collections.defaultdict(list)
+    for veiculo, _, _, ponto, quando in trajeto.ler_chegadas(chegadas):
+        reais[(veiculo, ponto)].append(quando)
+    for lista in reais.values():
+        lista.sort()
+    meia_noite = min(q for lista in reais.values() for q in lista) // 86400 * 86400
+    X, y, projecoes = [], [], {}
+    for deslocamento in INSTANTES:
+        instante = Instante(rede, gps, historico, meia_noite + deslocamento, projecoes)
+        for veiculo, ponto in pedidos_de_treino(instante):
+            lista = reais.get((veiculo, ponto))
+            i = bisect.bisect_right(lista, instante.T) if lista else 0
+            if not lista or i == len(lista) or lista[i] - instante.T > HORIZONTE:
+                continue
+            X.append(trajeto.atributos(instante, veiculo, ponto))
+            y.append(lista[i] - instante.T)
+    return np.array(X, np.float32), np.array(y, np.float32)
 
 
-def predict(request, gps, stops, shapes, segments):
-    time = epoch(request['feita_em'])
-    records = gps.get(request['id_veiculo'], [])
-    end = bisect.bisect_left(records, (time,))
-    begin = bisect.bisect_left(records, (time - 900,))
-    available = [r for r in records[begin:end] if r[1] < time]
-    target = request['stop_id']
-    if not available or target not in stops:
-        return iso(time + 600)
-    last = available[-1]
-    shape_stops = shapes.get(last[4], [])
-    candidates = [i for i, (_, stop) in enumerate(shape_stops) if stop == target]
-    if candidates and time - last[0] <= 300:
-        target_index = candidates[0]
-        # A geometrically nearest stop may already be behind the bus. Limit matching
-        # to stops at or before the requested one and allow one following stop.
-        first = max(0, target_index - 16)
-        choices = range(first, target_index + 1)
-        current = min(choices, key=lambda i: dist_m(last[2], last[3], *stops[shape_stops[i][1]]))
-        steps = target_index - current
-        if steps > 0:
-            eta = 0.0
-            for index in range(current, target_index):
-                a, b = shape_stops[index][1], shape_stops[index + 1][1]
-                eta += segments.get((last[4], a, b), 78.0)
-            return iso(max(time, last[0] + eta))
-    first_record = next((r for r in available if r[0] >= last[0] - 300), last)
-    speed = dist_m(first_record[2], first_record[3], last[2], last[3]) / (last[0] - first_record[0]) if last[0] > first_record[0] else 0
-    speed = min(max(speed, 8 / 3.6), 40 / 3.6)
-    return iso(max(time, last[0] + 1.3 * dist_m(last[2], last[3], *stops[target]) / speed))
+def conjunto_de_treino(gtfs, historicos, processos):
+    cache = AQUI / 'saida' / 'cache'
+    cache.mkdir(parents=True, exist_ok=True)
+    codigo = (AQUI / 'trajeto.py').read_bytes() + repr((list(INSTANTES), PROXIMOS)).encode()
+    tarefas = {}
+    for dia in historicos:
+        outros = [h for h in historicos if h != dia] or [dia]
+        marca = hashlib.sha1(codigo + repr([h.name for h in [dia, *outros]]).encode()).hexdigest()[:12]
+        tarefas[dia] = (cache / f'treino-{marca}.npz', outros)
+    faltam = [d for d, (arquivo, _) in tarefas.items() if not arquivo.exists()]
+    if faltam:
+        with futures.ProcessPoolExecutor(max_workers=min(processos, len(faltam))) as pool:
+            pendentes = {pool.submit(exemplos_do_dia, gtfs, d, tarefas[d][1]): d for d in faltam}
+            for pronto in futures.as_completed(pendentes):
+                dia = pendentes[pronto]
+                X, y = pronto.result()
+                np.savez(tarefas[dia][0], X=X, y=y)
+                print(f'{len(y):,} exemplos de {dia.name}', flush=True)
+    partes = [np.load(tarefas[d][0]) for d in historicos]
+    return np.concatenate([p['X'] for p in partes]), np.concatenate([p['y'] for p in partes])
+
+
+def treinar(X, y, rodadas, sementes):
+    import lightgbm as lgb
+
+    modelos = []
+    for semente in range(sementes):
+        parametros = {
+            'objective': 'huber', 'alpha': 45.0, 'learning_rate': 0.04, 'num_leaves': 255,
+            'min_data_in_leaf': 200, 'feature_fraction': 0.75, 'bagging_fraction': 0.8, 'bagging_freq': 1,
+            'lambda_l2': 5.0, 'cat_smooth': 50, 'verbosity': -1, 'seed': 2026 + semente,
+            'deterministic': True, 'force_row_wise': True,
+        }
+        dados = lgb.Dataset(X, y - X[:, BASE], feature_name=[f'a{i}' for i in range(X.shape[1])],
+                            categorical_feature=[ATRIBUTOS.index(c) for c in CATEGORICOS])
+        modelos.append(lgb.train(parametros, dados, rodadas))
+    return modelos
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Previsão de chegada por tempos históricos entre paradas.')
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--gps', nargs='+', required=True)
     parser.add_argument('--gtfs', required=True)
     parser.add_argument('--pedidos', required=True)
-    parser.add_argument('--historico', nargs='+', required=True)
+    parser.add_argument('--historico', nargs='+', required=True, type=Path)
     parser.add_argument('--saida', required=True)
+    parser.add_argument('--rodadas', type=int, default=2500)
+    parser.add_argument('--sementes', type=int, default=3)
+    parser.add_argument('--processos', type=int, default=2, help='Sábados de treino preparados em paralelo.')
+    parser.add_argument('--sem-gbm', action='store_true', help='Só a heurística no traçado.')
     args = parser.parse_args()
     with open(args.pedidos, encoding='utf-8-sig', newline='') as f:
-        requests = list(csv.DictReader(f))
-    stops, shapes = load_network(args.gtfs)
-    segments = load_history(args.historico)
-    gps = load_gps(args.gps, {r['id_veiculo'] for r in requests})
+        pedidos = list(csv.DictReader(f))
+
+    modelos = []
+    if not args.sem_gbm:
+        X, y = conjunto_de_treino(args.gtfs, args.historico, args.processos)
+        print(f'Treinando em {len(y):,} exemplos de {len(args.historico)} sábados.', flush=True)
+        modelos = treinar(X, y, args.rodadas, args.sementes)
+
+    rede = Rede(args.gtfs)
+    historico = Historico(args.historico)
+    gps = carregar_gps(args.gps)
+    linhas = np.empty((len(pedidos), len(ATRIBUTOS)), np.float32)
+    instantes = {}
+    for i, pedido in enumerate(pedidos):
+        quando = epoch(pedido['feita_em'])
+        if quando not in instantes:
+            instantes[quando] = Instante(rede, gps, historico, quando)
+        linhas[i] = trajeto.atributos(instantes[quando], pedido['id_veiculo'], pedido['stop_id'])
+    segundos = linhas[:, BASE].astype(float)
+    if modelos:
+        segundos = segundos + np.mean([m.predict(linhas) for m in modelos], axis=0)
+    segundos = np.clip(segundos, 0, 3600)
+
     with open(args.saida, 'w', encoding='utf-8', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(['feita_em', 'id_veiculo', 'stop_id', 'chegada_prevista'])
-        for request in requests:
-            writer.writerow([request['feita_em'], request['id_veiculo'], request['stop_id'], predict(request, gps, stops, shapes, segments)])
-    print(f'{len(requests)} previsões gravadas em {args.saida}; {len(segments)} trechos históricos.')
+        escritor = csv.writer(f)
+        escritor.writerow(['feita_em', 'id_veiculo', 'stop_id', 'chegada_prevista'])
+        for pedido, s in zip(pedidos, segundos):
+            escritor.writerow([pedido['feita_em'], pedido['id_veiculo'], pedido['stop_id'],
+                               iso(epoch(pedido['feita_em']) + float(s))])
+    print(f'{len(pedidos)} previsões gravadas em {args.saida}.')
 
 
 if __name__ == '__main__':
