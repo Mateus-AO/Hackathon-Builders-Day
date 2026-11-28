@@ -18,6 +18,6 @@ Fonte: dito na abertura, [transcrição automática](https://anjo.chat/hackathon
 
 ## Outros detalhes da abertura já incorporados
 
-- Corte estrito de commits às 17h30 (inclusive de agentes), janela de 1 hora de avaliação, 6 min de apresentação mais 4 min de perguntas e horário do happy hour: ver [cronograma-e-entrega.md](cronograma-e-entrega.md).
+- Corte estrito de commits às 17h30 (inclusive de agentes), janela de 1 hora de avaliação, 6 min de apresentação mais 4 min de perguntas e horário do happy hour. O repo oficial mudou depois o prazo para 18h e a agenda da final: ver [cronograma-e-entrega.md](cronograma-e-entrega.md).
 - Participação solo, regra de projeto único mesmo explorando as duas trilhas e desclassificação por commit tardio: ver [regras.md](regras.md).
 - Detalhamento dos critérios Impacto Real, Fluxo Agêntico e Engenharia (avaliada com ajuda de IA): ver [avaliacao.md](avaliacao.md).

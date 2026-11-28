@@ -19,7 +19,7 @@ Cada critério recebe nota de 1 a 5 e é multiplicado pelo peso correspondente, 
 | | **Total** | | **100** | |
 
 - **Desempate:** vence a maior nota em Impacto Real.
-- **Quem é o usuário em cada trilha:** na Trilha Prefeitura do Rio, o cidadão e o servidor que opera o serviço; na Trilha Aberta, o usuário nomeado pelo time no README.
+- **Quem é o usuário em cada trilha:** na Trilha Prefeitura do Rio, quem o time escolher entre as pessoas que enfrentam o problema de mobilidade (antes da mudança de 28/11, o cidadão e o servidor que opera o serviço); na Trilha Aberta, o usuário nomeado pelo time no README.
 - **Metas da Prefeitura na Trilha 1:** não são nota de corte. A nota do script de previsão serve como evidência para os jurados dentro da rubrica geral, e não como pontuação automática ([mobilidade/README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/README.md)).
 
 ## Rubrica de 1 a 5
