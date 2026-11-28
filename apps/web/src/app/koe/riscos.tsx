@@ -66,7 +66,7 @@ export function Riscos() {
               {data.closures.length === 0 && <p className="koe-note koe-boxed">Nenhuma interdição ativa agora. As rotas seguem normais.</p>}
               {data.closures.map((c) => (
                 <article key={c.id} className="koe-risk">
-                  <span className="koe-status" style={{ color: "#a3220f" }}>
+                  <span className="koe-status" style={{ color: "var(--koe-ink-bad)" }}>
                     <span className="koe-dot bad pulse" aria-hidden="true" />
                     INTERDITADA
                   </span>
@@ -87,7 +87,7 @@ export function Riscos() {
               {data.alerts.length === 0 && <p className="koe-note koe-boxed">Nenhum aviso publicado agora.</p>}
               {data.alerts.map((a) => (
                 <article key={a.eventId} className="koe-risk">
-                  <span className="koe-status" style={{ color: a.kind === "interdicao" ? "#a3220f" : a.kind === "desvio" ? "#8a1a5d" : "#6b5200" }}>
+                  <span className="koe-status" style={{ color: a.kind === "interdicao" ? "var(--koe-ink-bad)" : a.kind === "desvio" ? "var(--koe-ink-detour)" : "var(--koe-ink-slow)" }}>
                     <span className="koe-dot" style={{ background: a.kind === "interdicao" ? "#e5432d" : a.kind === "desvio" ? "#b4237a" : "#d9a400" }} aria-hidden="true" />
                     {KIND_LABEL[a.kind] ?? a.kind.toUpperCase()} · linha {a.line}
                   </span>

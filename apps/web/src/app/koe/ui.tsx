@@ -42,7 +42,7 @@ export function BottomNav({ tab, onTab, hiddenOnPhone }: { tab: Tab; onTab: (t: 
   return (
     <nav aria-label="Navegação" className={`koe-nav ${hiddenOnPhone ? "phone-hidden" : ""}`}>
       <span className="koe-nav-logo">
-        <KoeLogo color="#3e3efa" height={40} />
+        <KoeLogo color="var(--koe-logo)" height={40} />
       </span>
       {NAV.map((n) => (
         <button key={n.id} type="button" aria-current={tab === n.id && !hiddenOnPhone ? "page" : undefined} onClick={() => onTab(n.id)}>

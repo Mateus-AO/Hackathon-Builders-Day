@@ -5,14 +5,14 @@ import { Close, Simulado } from "./ui";
 
 type Summary = { id: string; time: string; days: string; target: string; on: boolean };
 export type Settings = {
-  on: Record<"wa" | "waHours" | "push" | "avoid" | "access" | "bigText" | "loc" | "nearRoutes", boolean>;
+  on: Record<"wa" | "waHours" | "push" | "avoid" | "access" | "bigText" | "loc" | "nearRoutes" | "dark", boolean>;
   summaries: Summary[];
   walk: number;
   modes: Record<"bus" | "metro" | "vlt" | "trem", boolean>;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  on: { wa: true, waHours: true, push: true, avoid: true, access: false, bigText: false, loc: true, nearRoutes: true },
+  on: { wa: true, waHours: true, push: true, avoid: true, access: false, bigText: false, loc: true, nearRoutes: true, dark: false },
   summaries: [
     { id: "s1", time: "7:00", days: "Seg a sex", target: "Ir pro trabalho", on: true },
     { id: "s2", time: "17:30", days: "Seg a sex", target: "Voltar pra casa", on: true },
@@ -56,7 +56,7 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
   const flip = (k: keyof Settings["on"]) => onChange({ ...s, on: { ...s.on, [k]: !s.on[k] } });
   const sw = (k: keyof Settings["on"], label: string, hint?: string) => (
     <Row label={label} hint={hint}>
-      <Switch on={s.on[k]} label={label} onFlip={() => flip(k)} />
+      <Switch on={!!s.on[k]} label={label} onFlip={() => flip(k)} />
     </Row>
   );
 
@@ -144,6 +144,7 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
             <h2>App</h2>
           </div>
           <div className="koe-group-body">
+            {sw("dark", "Tema escuro", "Noite carioca: fundo escuro, mesmas cores das linhas")}
             {sw("push", "Notificações no celular")}
             {sw("bigText", "Texto maior")}
             {sw("loc", "Usar minha localização", "Para achar pontos perto de você")}
