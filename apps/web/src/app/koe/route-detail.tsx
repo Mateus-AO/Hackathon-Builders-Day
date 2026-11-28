@@ -1,14 +1,14 @@
 "use client";
 
 import type { ChatResponse, RankedRoute, RouteSegment } from "@/domain/types";
-import { SimulatedNote } from "./simulated-note";
+import { Simulado } from "./ui";
 import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, modeName, placeName, toLegs, walkSeconds } from "./format";
 
 function endName(segment: RouteSegment, end: "from" | "to", fallback: string): string {
   return placeName(segment[end].name, fallback);
 }
 
-export function RouteDetail({ route, answer, onBack }: { route: RankedRoute; answer: ChatResponse; onBack: () => void }) {
+export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: { route: RankedRoute; answer: ChatResponse; onBack: () => void; onStart: () => void; onSave: () => void; saved: boolean }) {
   const origin = placeName(answer.request?.origin.name, "Você");
   const destination = placeName(answer.request?.destination.name, "Destino");
   const segs = route.segments;
@@ -16,7 +16,7 @@ export function RouteDetail({ route, answer, onBack }: { route: RankedRoute; ans
   const transfers = Math.max(0, legs.filter((l) => l.first.mode !== "walk").length - 1);
 
   return (
-    <div className="koe-screen">
+    <>
       <header className="koe-header">
         <div className="koe-header-row start">
           <button type="button" className="koe-back" onClick={onBack} aria-label="Voltar para as rotas">
@@ -48,11 +48,11 @@ export function RouteDetail({ route, answer, onBack }: { route: RankedRoute; ans
         </dl>
       </header>
 
-      <main className="koe-main">
+      <main className="koe-main koe-main-route">
         <p className="koe-card-kicker">
           {CATEGORY_LABEL[route.category]} · {transfers === 0 ? "sem baldeação" : transfers === 1 ? "1 baldeação" : `${transfers} baldeações`}
         </p>
-        {answer.sources.signals === "stub" && <SimulatedNote />}
+        {answer.sources.signals === "stub" && <Simulado>Bloqueios e riscos desta versão são dados de exemplo, não informação ao vivo.</Simulado>}
 
         <ol className="koe-diagram" aria-label="Passo a passo">
           {legs.map((leg, i) => {
@@ -107,6 +107,14 @@ export function RouteDetail({ route, answer, onBack }: { route: RankedRoute; ans
           </section>
         )}
       </main>
-    </div>
+      <div className="koe-footer">
+        <button type="button" className="koe-btn ghost" onClick={onSave} disabled={saved}>
+          {saved ? "Salva" : "Salvar rota"}
+        </button>
+        <button type="button" className="koe-btn accent" onClick={onStart}>
+          Começar viagem
+        </button>
+      </div>
+    </>
   );
 }
