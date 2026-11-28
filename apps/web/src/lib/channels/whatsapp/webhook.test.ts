@@ -693,7 +693,7 @@ describe("WhatsApp webhook", () => {
       expect(waha.sent).toHaveLength(1);
       const replyText = waha.sent[0]!.body.text;
       expect(replyText).toMatch(
-        /^🎙️ Entendi: "de Copacabana para o Maracanã"\n_Áudio transcrito por serviço externo\._\n\n/,
+        /^🎙️ Entendi: "de Copacabana para o Maracanã"\n\n/,
       );
       expect(replyText).toContain("🚦 *Copacabana → Maracanã*");
     });
@@ -752,7 +752,7 @@ describe("WhatsApp webhook", () => {
       );
       expect(await subscribers.list()).toEqual(["5521988887777@c.us"]);
       expect(waha.sent[0]!.body.text).toBe(
-        `🎙️ Entendi: "Avisar!"\n_Áudio transcrito por serviço externo._\n\n${OPT_IN_CONFIRMED}`,
+        `🎙️ Entendi: "Avisar!"\n\n${OPT_IN_CONFIRMED}`,
       );
 
       await handleWhatsAppWebhook(
@@ -762,7 +762,7 @@ describe("WhatsApp webhook", () => {
       );
       expect(await subscribers.list()).toEqual([]);
       expect(waha.sent[1]!.body.text).toBe(
-        `🎙️ Entendi: "parar"\n_Áudio transcrito por serviço externo._\n\n${OPT_OUT_CONFIRMED}`,
+        `🎙️ Entendi: "parar"\n\n${OPT_OUT_CONFIRMED}`,
       );
       expect(inputs).toEqual([]);
     });
@@ -1026,7 +1026,7 @@ describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => 
     );
     expect(res.body.chat?.status).toBe("routes");
     const text = waha.sent[0]!.body.text;
-    expect(text).toMatch(/^🎙️ Entendi: "da Tijuca pra Lapa"\n_Áudio transcrito por serviço externo\._\n\n/);
+    expect(text).toMatch(/^🎙️ Entendi: "da Tijuca pra Lapa"\n\n/);
     expect(text).toContain("🚦 *Tijuca → Lapa*");
   });
 });

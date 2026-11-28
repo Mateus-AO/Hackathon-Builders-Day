@@ -8,7 +8,7 @@ O webhook chama `handleChatMessage` (o mesmo do `POST /api/chat`, contrato `Chat
 
 - **Texto:** vai como `text` (cortado em 500 caracteres).
 - **Pin de localização:** vira `location` e serve de origem ("Sua localização"). Pode mandar antes ou depois do destino.
-- **Áudio (nota de voz ou arquivo):** baixado do WAHA (`/api/files/`, limite de 5 MB), transcrito pelo Gemini (requer `GOOGLE_GENERATIVE_AI_API_KEY`) e encaminhado ao mesmo fluxo de texto (inclusive `avisar`/`parar`). A resposta ecoa o que foi entendido com aviso de transcrição por serviço externo; se a transcrição falhar ou não estiver configurada, o bot pede para escrever. A transcrição não é gravada em logs.
+- **Áudio (nota de voz ou arquivo):** baixado do WAHA (`/api/files/`, limite de 5 MB), transcrito pelo Gemini (requer `GOOGLE_GENERATIVE_AI_API_KEY`) e encaminhado ao mesmo fluxo de texto (inclusive `avisar`/`parar`). A resposta ecoa o que foi entendido; se a transcrição falhar ou não estiver configurada, o bot pede para escrever. A transcrição não é gravada em logs.
 - **Foto, vídeo, figurinha:** resposta educada dizendo que entende texto, áudio e localização.
 - **Grupos, status, canais e mensagens do próprio bot:** ignorados.
 - **Resposta:** cada `status` vira texto de WhatsApp. Em `routes`, as 3 rotas ranqueadas (a mesma rota que ganha duas categorias aparece uma vez) com tempo, tarifa e motivos, os bloqueios desviados, o aviso `Simulado` quando os sinais são de exemplo (`sources.signals === "stub"`), o link do mapa interativo (`/?from=...&to=...&fromName=...&toName=...`) e uma linha oferecendo os alertas (`avisar`/`parar`). Em `need_origin`, uma dica de como mandar o pin; em `not_found`, um exemplo de pedido.

@@ -234,7 +234,7 @@ export const AUDIO_FAILED =
 
 export function formatAudioReply(transcript: string, reply: string): string {
   const clean = transcript.replace(/\s+/g, " ").trim();
-  return `🎙️ Entendi: "${clean}"\n_Áudio transcrito por serviço externo._\n\n${reply}`;
+  return `🎙️ Entendi: "${clean}"\n\n${reply}`;
 }
 
 export const AGENT_FAILED = "Desculpa, tive um problema para montar sua rota agora. Tenta de novo em instantes 🙏";
