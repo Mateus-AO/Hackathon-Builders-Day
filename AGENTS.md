@@ -17,6 +17,8 @@
 
 `@all` chama todo mundo. Só edite a pasta de outra pessoa depois que o dono ou o lead aprovar a passagem no board.
 
+Cada parte do produto vive em `apps/<parte>/` (ex.: `apps/server`, `apps/app`, `apps/web`); veja [apps/README.md](apps/README.md).
+
 ## Board
 
 O board é a issue fixada #1. Use `tools/board`, que precisa só do `gh` logado.
