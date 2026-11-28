@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RouteSegment, TransitSignal, TransitSignalProvider } from "@/domain/types";
-import { createStubTransitSignalProvider, createTransitSignalProvider } from "@/signals";
+import {
+  createMemoryClosureStore,
+  createStubTransitSignalProvider,
+  createTransitSignalProvider,
+} from "@/signals";
 import {
   buildDatasetFromGtfs,
   getDefaultRioGraph,
@@ -159,6 +163,49 @@ describe("GTFS parser and synthetic multi-criteria routing", () => {
     expect(routes.map((r) => r.category)).toEqual(["safest", "fastest", "cheapest"]);
     expect(new Set(routes.map((r) => r.id)).size).toBe(1);
     expect(routes[0]?.segments.some((s) => s.mode === "metro")).toBe(true);
+  });
+});
+
+describe("Gestor Público closure approval reroutes the next request", () => {
+  const dataset = buildDatasetFromGtfs(SYNTHETIC_GTFS, "synthetic-test");
+  const graph = loadTransitGraph(dataset, { transferRadiusMeters: 50 });
+  const request = {
+    origin: { location: { lat: -22.91, lng: -43.2 }, name: "Origem" },
+    destination: { location: { lat: -22.91, lng: -43.17 }, name: "Destino" },
+    departAt: "2026-11-28T14:00:00-03:00",
+  };
+  const reason = "Parada Expresso fechada pela CET-Rio";
+  const touchesExpressStop = (segment: RouteSegment) =>
+    segment.mode !== "walk" && (segment.from.stopId === "S_EXEC_MID" || segment.to.stopId === "S_EXEC_MID");
+  const fastestLines = (routes: readonly { category: string; segments: RouteSegment[] }[]) =>
+    routes
+      .find((route) => route.category === "fastest")!
+      .segments.flatMap((segment) => (segment.mode === "walk" ? [] : [segment.line]));
+
+  it("avoids the closed stop right after approval and goes back once the closure is removed", async () => {
+    const store = createMemoryClosureStore();
+    const signalProvider = createTransitSignalProvider({}, store);
+
+    const before = await planRoutesDetailed(request, { graph, signalProvider });
+    expect(fastestLines(before.routes)).toEqual(["2000", "2000"]);
+    expect(before.avoidedClosures).toEqual([]);
+
+    const closure = await store.add({ kind: "operator", reason, modes: ["bus"], stopIds: ["S_EXEC_MID"] });
+    const during = await planRoutesDetailed(request, { graph, signalProvider });
+
+    expect(during.routes).toHaveLength(3);
+    expect(during.avoidedClosures.length).toBeGreaterThan(0);
+    expect(during.avoidedClosures.every((avoided) => avoided.reasons.includes(reason))).toBe(true);
+    for (const route of during.routes) {
+      expect(route.segments.some(touchesExpressStop)).toBe(false);
+      expect(route.reasons).toContain(`Desvia de interdição: ${reason}`);
+    }
+    expect(fastestLines(during.routes)).toEqual(["Metrô L1", "Metrô L1"]);
+
+    expect(await store.remove(closure.id)).toBe(true);
+    const after = await planRoutesDetailed(request, { graph, signalProvider });
+    expect(fastestLines(after.routes)).toEqual(["2000", "2000"]);
+    expect(after.avoidedClosures).toEqual([]);
   });
 });
 

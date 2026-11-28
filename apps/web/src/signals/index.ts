@@ -7,6 +7,7 @@ import { RIO_SAMPLE_ZONES } from "./samples";
 import { createStubTransitSignalProvider } from "./stub";
 
 export { createMemoryClosureStore, getClosureStore, type ClosureStore } from "./closure-store";
+export { ClosureValidationError, parseNewClosure } from "./parse-closure";
 export { createStubTransitSignalProvider, type SampleZone } from "./stub";
 
 /** Vai nos trechos de ônibus quando o modelo de chegada não responde. */

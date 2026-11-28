@@ -50,4 +50,34 @@ POST $TRANSIT_SIGNAL_URL
 { "signals": { "<segment.id>": { "blocked": false, "riskScore": 0.4, "delaySeconds": 120, "reasons": ["..."] } } }
 ```
 
-`riskScore` (0 a 1) e `delaySeconds` são opcionais (ausentes ou `null`). Trecho omitido está livre. Erro HTTP, resposta fora do formato ou mais de 1,5 s fazem `getSignals` rejeitar; não há queda para o stub.
+`riskScore` (0 a 1) e `delaySeconds` são opcionais (ausentes ou `null`). Trecho omitido está livre. Se o serviço falhar (erro HTTP, resposta fora do formato ou mais de 1,5 s), `getSignals` **não** rejeita e não cai para o stub: segue só com as interdições, sem atrasos, e os trechos de ônibus ganham o motivo `MODEL_UNAVAILABLE_REASON`.
+
+## Interdições (Gestor Público)
+
+Interdições aprovadas (`Closure` em [`src/domain/types.ts`](src/domain/types.ts)) entram em todo `getSignals`, por cima das amostras ou do serviço remoto: o trecho do modo listado que cruza a `zone` ou toca uma parada de `stopIds` vem `blocked: true` com o `reason` da interdição. `startsAt`/`endsAt` limitam a janela. O roteamento desvia e escreve `Desvia de interdição: <reason>` nos `reasons[]` da rota.
+
+```
+GET    /api/closures        200 { "closures": Closure[] }
+POST   /api/closures        201 { "closure": Closure }   400 { "error": "..." }
+DELETE /api/closures/{id}   204                          404 { "error": "..." }
+```
+
+Corpo do `POST` (`NewClosure`):
+
+```json
+{
+  "kind": "operator",
+  "reason": "Rua do Riachuelo interditada para obra",
+  "modes": ["bus"],
+  "zone": { "center": { "lat": -22.9139, "lng": -43.185 }, "radiusMeters": 150 },
+  "stopIds": ["4128O00012P0"],
+  "startsAt": "2026-11-28T16:00:00-03:00",
+  "endsAt": "2026-11-28T19:00:00-03:00",
+  "eventId": "EVT-001",
+  "approvedBy": "operador@prefeitura"
+}
+```
+
+`kind`, `reason` (até 200 caracteres), `modes` e ao menos um entre `zone` e `stopIds` são obrigatórios. Sem autenticação por enquanto (demo).
+
+Para a aprovação valer em todas as instâncias da Vercel, as interdições ficam no Upstash Redis (integração do Marketplace da Vercel, que cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL`/`_TOKEN` também servem). Sem essas variáveis, ficam em memória e só valem na instância que recebeu o `POST` (bom para `npm run dev`). Se o Redis falhar, `getSignals` rejeita: perder uma interdição em silêncio mandaria passageiro para via fechada.
