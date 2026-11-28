@@ -296,14 +296,15 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   html, body { background: var(--koe-bg); }
   .koe-screen, .koe-screen.no-nav { max-width: none; padding: 0 0 0 248px; min-height: 100dvh; }
   .koe-nav, .koe-nav.phone-hidden { display: flex; flex-direction: column; gap: 4px; top: 0; bottom: 0; left: 0; transform: none; width: 248px; max-width: none; border-top: 0; border-right: 1px solid var(--koe-border); padding: 24px 14px; }
-  .koe-nav-logo { display: block; padding: 4px 12px 24px; }
+  .koe-nav-logo { display: block; margin: -24px -14px 12px; padding: 22px 26px 18px; background: var(--koe-primary); }
+  :root[data-theme="dark"] .koe-nav-logo { background: #23239a; }
+  :root[data-theme="dark"][data-tone="black"] .koe-nav-logo { background: #0d0d10; }
   .koe-nav a { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px; font-size: 15px; border-radius: 12px; }
   .koe-nav a:hover { background: var(--koe-surface-2); }
   .koe-nav a[aria-current="page"] { background: var(--koe-soft); }
 
   .koe-header, .koe-hero, .koe-header-plain { padding-left: max(32px, calc(50% - 540px)); padding-right: max(32px, calc(50% - 540px)); }
   .koe-hero { padding-top: 32px; padding-bottom: 60px; }
-  .koe-hero .koe-header-row .koe-logo-mobile { display: none; }
   .koe-hero h1 { font-size: 44px; }
   .koe-fake-search { left: max(32px, calc(50% - 540px)); right: auto; width: min(640px, calc(100% - 64px)); bottom: -30px; }
   .koe-search { max-width: 720px; }
@@ -334,8 +335,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   .koe-main-route > .koe-map-card { grid-column: 1 / -1; }
 }
 
-:root { --koe-logo: #3e3efa; --koe-primary-ink: #3e3efa; }
-:root[data-theme="dark"] { --koe-logo: #ffffff; --koe-primary-ink: #a9abff; }
+:root { --koe-primary-ink: #3e3efa; }
+:root[data-theme="dark"] { --koe-primary-ink: #a9abff; }
 .koe-switch span { background: #ffffff; }
 :root[data-theme="dark"] .koe-card-kicker, :root[data-theme="dark"] .koe-link, :root[data-theme="dark"] .koe-value,
 :root[data-theme="dark"] .koe-btn.dashed, :root[data-theme="dark"] .koe-seg button[aria-pressed="true"],

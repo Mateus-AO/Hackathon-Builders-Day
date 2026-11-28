@@ -46,7 +46,7 @@ export function BottomNav({ tab, hiddenOnPhone }: { tab: Tab | null; hiddenOnPho
   return (
     <nav aria-label="Navegação" className={`koe-nav ${hiddenOnPhone ? "phone-hidden" : ""}`}>
       <span className="koe-nav-logo">
-        <KoeLogo color="var(--koe-logo)" height={40} />
+        <KoeLogo height={36} />
       </span>
       {NAV.map((n) => (
         <Link key={n.id} href={TAB_HREF[n.id]} aria-current={tab === n.id ? "page" : undefined}>

@@ -224,7 +224,8 @@
 .g-login { width: min(420px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 20px; background: var(--koe-surface); box-shadow: 0 0 0 1px var(--koe-border), 0 20px 50px rgba(20,20,90,.12); }
 .g-login h1 { margin: 0; font-family: var(--koe-display); font-size: 24px; letter-spacing: -0.02em; }
 .g-login p { margin: 0; }
-.g-login-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--koe-text-2); }
+.g-login-brand { display: flex; align-items: center; gap: 10px; margin: -28px -28px 4px; padding: 18px 28px; border-radius: 20px 20px 0 0; background: var(--koe-primary); color: #fff; font-weight: 700; }
+:root[data-theme="dark"] .g-login-brand { background: #23239a; }
 .g-login .g-primary { min-height: 48px; }
 
 @media (max-width: 1100px) {

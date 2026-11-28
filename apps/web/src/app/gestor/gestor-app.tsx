@@ -196,7 +196,7 @@ function Login({ onLogin }: { onLogin: (user: string) => void }) {
   return (
     <div className="g-shell g-login-page">
       <form className="g-login" onSubmit={submit}>
-        <div className="g-login-brand"><KoeLogo height={40} color="var(--koe-primary)" /><span>Gestor Público</span></div>
+        <div className="g-login-brand"><KoeLogo height={36} /><span>Gestor Público</span></div>
         <h1>Entrar no painel da Prefeitura</h1>
         <p className="g-muted">Acesso para operadores. Seu usuário vira o nome do operador em cada decisão registrada.</p>
         <label className="g-field"><span>Usuário</span>
