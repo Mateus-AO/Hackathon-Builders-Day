@@ -1,4 +1,6 @@
+import type { EventKind, EventRecord } from "@/domain/types";
 import { formatProactiveAlert, type ProactiveAlert } from "./format";
+import type { SubscriberStore } from "./subscribers";
 import { createWahaClient, type WahaConfig } from "./waha";
 
 export type { ProactiveAlert };
@@ -17,12 +19,75 @@ export type ProactiveAlertResult = {
   failed: { chatId: string; error: string }[];
 };
 
-/** Lista de chats que recebem alertas proativos (`WAHA_ALERT_CHAT_IDS`, separados por vírgula). */
+const EVENT_KIND_LABEL = {
+  atraso: "Atraso",
+  viagem_nao_saiu: "Viagem não saiu",
+  desvio: "Desvio",
+  comboio: "Comboio",
+  buraco: "Via danificada",
+  interdicao: "Interdição",
+} as const satisfies Record<EventKind, string>;
+
+/** Lista de chats fixos que recebem alertas proativos (`WAHA_ALERT_CHAT_IDS`, separados por vírgula). */
 export function alertRecipientsFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   return (env.WAHA_ALERT_CHAT_IDS ?? "")
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+}
+
+function dedupeChatIds(ids: readonly string[]): string[] {
+  return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+}
+
+/**
+ * Resolve quem recebe um alerta proativo: se `explicit` veio no pedido, usa só essa lista;
+ * senão, junta os chats fixos (`WAHA_ALERT_CHAT_IDS`) com todos que já falaram com o bot.
+ */
+export async function resolveAlertRecipients(input: {
+  explicit?: readonly string[];
+  envRecipients: readonly string[];
+  subscribers: Pick<SubscriberStore, "list">;
+}): Promise<string[]> {
+  if (input.explicit !== undefined) return dedupeChatIds(input.explicit);
+  const autoSubscribed = await input.subscribers.list();
+  return dedupeChatIds([...input.envRecipients, ...autoSubscribed]);
+}
+
+/** Monta o alerta de WhatsApp para uma decisão que publicou texto ao passageiro; `undefined` se nada foi publicado. */
+export function alertForEventRecord(record: EventRecord): ProactiveAlert | undefined {
+  const message = record.decision?.finalText.trim();
+  if (!message) return undefined;
+  const label = EVENT_KIND_LABEL[record.event.kind];
+  const line = record.event.line.trim();
+  const title = line ? `${label} — Linha ${line}` : label;
+  return { title, message };
+}
+
+export type DecisionAlertOutcome =
+  | { kind: "skipped"; reason: "no_published_text" | "waha_not_configured" | "no_recipients" }
+  | { kind: "sent"; result: ProactiveAlertResult };
+
+/** Dispara o alerta proativo de uma decisão aprovada no Gestor Público para todos os inscritos. */
+export async function notifyDecisionAlert(
+  record: EventRecord,
+  deps: {
+    waha?: WahaConfig;
+    envRecipients: readonly string[];
+    subscribers: Pick<SubscriberStore, "list">;
+    appUrl: string;
+  },
+): Promise<DecisionAlertOutcome> {
+  const alert = alertForEventRecord(record);
+  if (!alert) return { kind: "skipped", reason: "no_published_text" };
+  if (!deps.waha) return { kind: "skipped", reason: "waha_not_configured" };
+  const recipients = await resolveAlertRecipients({
+    envRecipients: deps.envRecipients,
+    subscribers: deps.subscribers,
+  });
+  if (recipients.length === 0) return { kind: "skipped", reason: "no_recipients" };
+  const result = await sendProactiveAlert(alert, { waha: deps.waha, recipients, appUrl: deps.appUrl });
+  return { kind: "sent", result };
 }
 
 /**

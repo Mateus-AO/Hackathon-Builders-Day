@@ -1,4 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { alertForEventRecord, alertRecipientsFromEnv, notifyDecisionAlert } from "@/lib/channels/whatsapp/alerts";
+import { appUrlFromEnv } from "@/lib/channels/whatsapp/env";
+import { getSubscriberStore } from "@/lib/channels/whatsapp/subscribers";
+import { wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 import { decideEvent, DecisionError, decisionSchema } from "@/lib/events/service";
 import { getEventStore } from "@/lib/events/store";
 import { getClosureStore } from "@/signals";
@@ -15,6 +19,30 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.success) return invalid(parsed.error);
   try {
     const record = await decideEvent((await params).id, parsed.data, { store: getEventStore(), closures: getClosureStore() });
+    const waha = wahaConfigFromEnv();
+    if (waha && alertForEventRecord(record)) {
+      after(async () => {
+        try {
+          const outcome = await notifyDecisionAlert(record, {
+            waha,
+            envRecipients: alertRecipientsFromEnv(),
+            subscribers: getSubscriberStore(),
+            appUrl: appUrlFromEnv(),
+          });
+          if (outcome.kind === "sent" && outcome.result.failed.length > 0) {
+            console.warn("[whatsapp] falhas no alerta proativo da decisão", {
+              eventId: record.event.id,
+              failedCount: outcome.result.failed.length,
+            });
+          }
+        } catch (error) {
+          console.error("[whatsapp] erro ao enviar alerta proativo da decisão", {
+            eventId: record.event.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      });
+    }
     return NextResponse.json({ record });
   } catch (error) {
     if (error instanceof DecisionError) return NextResponse.json({ error: error.message }, { status: error.status });

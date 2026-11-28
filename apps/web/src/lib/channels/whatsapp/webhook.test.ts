@@ -332,6 +332,68 @@ describe("WhatsApp webhook", () => {
     const res = await handleWhatsAppWebhook("not json", noHeaders, deps());
     expect(res.status).toBe(400);
   });
+
+  describe("auto-subscribing passengers for proactive alerts", () => {
+    it("records real passenger chatIds when WAHA is configured", async () => {
+      const remembered: string[] = [];
+      const waha = fakeWaha();
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ from: "553198641824@c.us", body: "de Copacabana para o Maracanã" }),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          rememberSubscriber: async (chatId) => {
+            remembered.push(chatId);
+          },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(remembered).toEqual(["553198641824@c.us"]);
+    });
+
+    it("does not record chatIds in dry-run mode, for ignored events, or when rate-limited", async () => {
+      const remembered: string[] = [];
+      const rememberSubscriber = async (chatId: string) => {
+        remembered.push(chatId);
+      };
+      const waha = fakeWaha();
+
+      await handleWhatsAppWebhook(wahaEvent({ from: "5521000000001@c.us", body: "oi" }), noHeaders, deps({ rememberSubscriber }));
+      await handleWhatsAppWebhook(
+        wahaEvent({ from: "120363000000000000@g.us", body: "oi" }),
+        noHeaders,
+        deps({ waha: waha.config, rememberSubscriber }),
+      );
+      await handleWhatsAppWebhook(
+        wahaEvent({ from: "5521000000002@c.us", fromMe: true, body: "oi" }),
+        noHeaders,
+        deps({ waha: waha.config, rememberSubscriber }),
+      );
+      await handleWhatsAppWebhook(
+        wahaEvent({ from: "5521000000003@c.us", body: "oi" }),
+        noHeaders,
+        deps({ waha: waha.config, allow: async () => false, rememberSubscriber }),
+      );
+
+      expect(remembered).toEqual([]);
+    });
+
+    it("still replies to the passenger if recording the subscriber throws", async () => {
+      const waha = fakeWaha();
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ body: "de Copacabana para o Maracanã" }),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          rememberSubscriber: async () => {
+            throw new Error("redis offline");
+          },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(waha.sent).toHaveLength(1);
+    });
+  });
 });
 
 describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => {

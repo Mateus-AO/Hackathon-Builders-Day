@@ -4,6 +4,7 @@ import { allowRequest, gatewayBudget } from "@/lib/chat/rate-limit";
 import { getChatStore } from "@/lib/chat/store";
 import { getMessageDeduper } from "@/lib/channels/whatsapp/dedupe";
 import { appUrlFromEnv, isDryRun } from "@/lib/channels/whatsapp/env";
+import { getSubscriberStore } from "@/lib/channels/whatsapp/subscribers";
 import { wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 import { handleWhatsAppWebhook } from "@/lib/channels/whatsapp/webhook";
 import { redisConfig } from "@/signals/closure-store";
@@ -38,6 +39,7 @@ export async function POST(request: Request): Promise<Response> {
     waha: dryRun ? undefined : wahaConfigFromEnv(),
     hmacKey: dryRun ? undefined : process.env.WAHA_WEBHOOK_HMAC_KEY?.trim() || undefined,
     isFirstDelivery: getMessageDeduper(),
+    rememberSubscriber: dryRun ? undefined : (chatId) => getSubscriberStore().add(chatId),
     // O dry run é público: além do passageiro, limita também por IP.
     allow: async (userId) => {
       const checks = [allowRequest(store, `user:whatsapp:${userId}`)];

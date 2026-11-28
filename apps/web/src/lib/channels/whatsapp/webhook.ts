@@ -21,6 +21,8 @@ export type WhatsAppDeps = {
   appUrl: string;
   /** Descarta reentregas do WAHA. Só vale com WAHA ligado: o dry run responde toda vez. */
   isFirstDelivery?: MessageDeduper;
+  /** Registra automaticamente quem já falou com o bot para receber alertas proativos (só com WAHA ligado). */
+  rememberSubscriber?: (chatId: string) => Promise<void>;
   /** Limite de mensagens por passageiro; `false` não responde. */
   allow?: (userId: string) => Promise<boolean>;
 };
@@ -104,6 +106,14 @@ export async function handleWhatsAppWebhook(
   if (deps.allow && !(await deps.allow(message.chatId))) {
     // Sem resposta pelo WhatsApp, para não alimentar um loop com outro robô.
     return { status: deps.waha ? 200 : 429, body: { handled: false, reason: "muitas mensagens em pouco tempo" } };
+  }
+
+  if (deps.waha && deps.rememberSubscriber) {
+    try {
+      await deps.rememberSubscriber(message.chatId);
+    } catch (error) {
+      console.warn("[whatsapp] falha ao salvar passageiro para alertas", error instanceof Error ? error.message : "");
+    }
   }
 
   const { replies, chat } = await replyTo(message, deps);
