@@ -62,13 +62,18 @@ python avaliar_local.py --sem-gbm
 | + corredor | `--sem-gbm --janela-transito 1200 --peso-do-dia 0` | 80,47% | 97,2% | 82,9% | 62,4% |
 | + corredor, janela de 30 min | `--sem-gbm --peso-do-dia 0` | 80,43% | 97,4% | 83,1% | 61,8% |
 | + corredor e chegadas do dia | `--sem-gbm --janela-transito 1200` | 80,63% | 97,6% | 82,9% | 62,4% |
-| **Corredor, janela de 30 min e chegadas do dia (CSVs atuais)** | `--sem-gbm` | **80,41%** | 97,8% | 82,6% | 61,8% |
+| Corredor, janela de 30 min e chegadas do dia (heurística v3) | `--sem-gbm` | **80,41%** | 97,8% | 82,6% | 61,8% |
 
-| **v3 + correção por LightGBM com calibração por horizonte (CSVs atuais)** | `entregar_lgbm_v3.py` | **84,0%** | 96,9% | 85,8% | 70,0% |
+| v3 + correção por LightGBM com calibração por horizonte | `entregar_lgbm_v3.py` | 84,0% |
+| **v3 + correção por ensemble de 5 redes neurais, incluindo RealMLP-PBLD (CSVs atuais)** | `redes_neurais/train_v3_battle.py` | **84,4%** | 96,8% | 86,4% | 70,7% |
 
 O trânsito recente da frota vale cerca de 2,9 pontos (80,41% contra 77,49%).
 
-### Correção por LightGBM (CSVs atuais)
+### Correção por redes neurais (CSVs atuais)
+
+Os CSVs atuais usam a correção residual de um ensemble de 5 redes neurais tabulares (entre elas a RealMLP-PBLD, NeurIPS 2024), treinado em GPU sobre os mesmos 72 atributos e o mesmo alvo `log((y + 30) / (base + 30))` da correção por LightGBM, com peso e calibração escolhidos só por validação 07/14. Holdout de 21/11 pelo `avaliar_previsao.py` oficial: **84,4% (9.033 de 10.703)**, contra 84,0% do LightGBM; a diferença é de 45 acertos e fica perto do ruído. Código em `redes_neurais/train_v3_battle.py`, resultados por modelo em `redes_neurais/v3_battle_results.json` (RealMLP-PBLD sozinho: 84,34% no holdout) e relatório em `redes_neurais/relatorio-final.md`.
+
+### Correção por LightGBM (versão anterior)
 
 A heurística v3 dá a previsão base; um LightGBM (perda L1, 600 rodadas, `min_data_in_leaf` 1000) aprende o erro dela no alvo `log((y + 30) / (base + 30))` a partir de 66 atributos: posição e distância restante no traçado, velocidades do veículo em 60/180/300/600 s, trânsito do corredor e trânsito típico (`data/trafego_tipico.json`), atraso a montante, headway e ônibus da frente. A fração da correção aplicada e a calibração por faixa de horizonte (0-5, 5-10 e 10+ min) foram escolhidas só por validação cruzada entre 07 e 14/11. No holdout de 21/11, medido com o `avaliar_previsao.py` oficial: 84,0% (8.988 de 10.703), contra 80,4% da v3 pura. Para os CSVs, o modelo foi retreinado com 07, 14 e 21/11 (`modelos/lgbm-residual-v3.txt`, calibração em `modelos/calibracao-residual-log-todos.json`).
 
