@@ -58,8 +58,8 @@ Interdições aprovadas (`Closure` em [`src/domain/types.ts`](src/domain/types.t
 
 ```
 GET    /api/closures        200 { "closures": Closure[] }
-POST   /api/closures        201 { "closure": Closure }   400 { "error": "..." }
-DELETE /api/closures/{id}   204                          404 { "error": "..." }
+POST   /api/closures        201 { "closure": Closure }   400 { "error": "..." }   401
+DELETE /api/closures/{id}   204                          404 { "error": "..." }   401
 ```
 
 Corpo do `POST` (`NewClosure`):
@@ -78,6 +78,8 @@ Corpo do `POST` (`NewClosure`):
 }
 ```
 
-`kind`, `reason` (até 200 caracteres), `modes` e ao menos um entre `zone` e `stopIds` são obrigatórios. Sem autenticação por enquanto (demo).
+`kind`, `reason` (até 200 caracteres), `modes` e ao menos um entre `zone` e `stopIds` são obrigatórios.
+
+`POST` e `DELETE` exigem `Authorization: Bearer $GESTOR_TOKEN` (senão 401); `GET` é aberto. Sem `GESTOR_TOKEN`, a escrita fica liberada só fora do deploy (`npm run dev`, testes); na Vercel ela recusa tudo até a variável existir.
 
 Para a aprovação valer em todas as instâncias da Vercel, as interdições ficam no Upstash Redis (integração do Marketplace da Vercel, que cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`; `UPSTASH_REDIS_REST_URL`/`_TOKEN` também servem). Sem essas variáveis, ficam em memória e só valem na instância que recebeu o `POST` (bom para `npm run dev`). A lista do Redis é reaproveitada por 1 s, porque uma consulta de rota chama `getSignals` várias vezes: aprovação feita em outra instância aparece em até 1 s. Se o Redis falhar, `getSignals` rejeita: perder uma interdição em silêncio mandaria passageiro para via fechada.

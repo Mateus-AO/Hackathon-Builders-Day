@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { ClosureValidationError, getClosureStore, parseNewClosure } from "@/signals";
+import { requireGestor } from "./gestor-auth";
 import { storeUnavailable } from "./store-unavailable";
 
 export const dynamic = "force-dynamic";
-
-// Sem autenticação por enquanto: demo do hackathon.
 
 /** Interdições cadastradas, ativas ou agendadas. */
 export async function GET() {
@@ -17,6 +16,9 @@ export async function GET() {
 
 /** Gestor Público aprova uma interdição; vale para o roteamento já no próximo pedido. */
 export async function POST(request: Request) {
+  const denied = requireGestor(request);
+  if (denied) return denied;
+
   let body: unknown;
   try {
     body = await request.json();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Closure } from "@/domain/types";
 import { DELETE } from "./[id]/route";
 import { GET, POST } from "./route";
@@ -13,8 +13,8 @@ const valid = {
   approvedBy: "operadora.ana",
 };
 
-const post = (body: string) =>
-  POST(new Request(BASE, { method: "POST", headers: { "content-type": "application/json" }, body }));
+const post = (body: string, headers: Record<string, string> = {}) =>
+  POST(new Request(BASE, { method: "POST", headers: { "content-type": "application/json", ...headers }, body }));
 
 async function listed(): Promise<Closure[]> {
   const response = await GET();
@@ -22,8 +22,8 @@ async function listed(): Promise<Closure[]> {
   return ((await response.json()) as { closures: Closure[] }).closures;
 }
 
-const remove = (id: string) =>
-  DELETE(new Request(`${BASE}/${id}`, { method: "DELETE" }), { params: Promise.resolve({ id }) });
+const remove = (id: string, headers: Record<string, string> = {}) =>
+  DELETE(new Request(`${BASE}/${id}`, { method: "DELETE", headers }), { params: Promise.resolve({ id }) });
 
 describe("/api/closures", () => {
   it("creates an approved closure and lists it", async () => {
@@ -58,5 +58,36 @@ describe("/api/closures", () => {
     expect((await remove(closure.id)).status).toBe(204);
     expect((await listed()).map(({ id }) => id)).not.toContain(closure.id);
     expect((await remove(closure.id)).status).toBe(404);
+  });
+
+  describe("with GESTOR_TOKEN set", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("rejects writes without the right Bearer token", async () => {
+      vi.stubEnv("GESTOR_TOKEN", "segredo");
+
+      expect((await post(JSON.stringify(valid))).status).toBe(401);
+      expect((await post(JSON.stringify(valid), { authorization: "Bearer errado" })).status).toBe(401);
+      expect((await remove("qualquer")).status).toBe(401);
+    });
+
+    it("accepts writes with the right Bearer token", async () => {
+      vi.stubEnv("GESTOR_TOKEN", "segredo");
+      const auth = { authorization: "Bearer segredo" };
+
+      const response = await post(JSON.stringify(valid), auth);
+      expect(response.status).toBe(201);
+      const { closure } = (await response.json()) as { closure: Closure };
+      expect((await remove(closure.id, auth)).status).toBe(204);
+    });
+  });
+
+  it("refuses writes on a deploy that has no GESTOR_TOKEN", async () => {
+    vi.stubEnv("VERCEL", "1");
+    try {
+      expect((await post(JSON.stringify(valid))).status).toBe(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
