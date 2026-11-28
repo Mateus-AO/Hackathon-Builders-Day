@@ -10,12 +10,22 @@ function endName(segment: RouteSegment, end: "from" | "to", fallback: string): s
   return placeName(segment[end].name, fallback);
 }
 
+/** Tira de `reasons` só a espera do primeiro embarque ("Próximo 232 passa em 1 min em Ponto X (...)"), sem a fonte. */
+function nextArrival(reasons: readonly string[]): { line: string; wait: string; stop: string } | null {
+  for (const r of reasons) {
+    const m = /^Próximo (.+?) passa em (.+?) em (.+?) \(/.exec(r);
+    if (m) return { line: m[1]!, wait: m[2]!, stop: m[3]! };
+  }
+  return null;
+}
+
 export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: { route: RankedRoute; answer: ChatResponse; onBack: () => void; onStart: () => void; onSave: () => void; saved: boolean }) {
   const origin = placeName(answer.request?.origin.name, "Você");
   const destination = placeName(answer.request?.destination.name, "Destino");
   const segs = route.segments;
   const legs = toLegs(segs);
   const transfers = Math.max(0, legs.filter((l) => l.first.mode !== "walk").length - 1);
+  const nextBus = nextArrival(route.reasons);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   return (
@@ -125,16 +135,25 @@ export function RouteDetail({ route, answer, onBack, onStart, onSave, saved }: {
           </li>
         </ol>
 
-        {route.reasons.length > 0 && (
-          <section className="koe-why">
-            <h2>Por que esta rota</h2>
-            <ul>
-              {route.reasons.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <section className="koe-why">
+          <h2>Por que esta rota</h2>
+          <ul>
+            {nextBus && (
+              <li>
+                <strong>
+                  {nextBus.line} chega no ponto em {nextBus.wait}
+                </strong>{" "}
+                ({nextBus.stop})
+              </li>
+            )}
+            <li>Passagem: {fare(route.fareCents)}</li>
+            <li suppressHydrationWarning>
+              Chegada prevista às{" "}
+              {new Date(Date.now() + route.durationSeconds * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}{" "}
+              ({minutes(route.durationSeconds)} de viagem)
+            </li>
+          </ul>
+        </section>
       </main>
       <div className="koe-footer">
         <button type="button" className="koe-btn ghost" onClick={onSave} disabled={saved}>
