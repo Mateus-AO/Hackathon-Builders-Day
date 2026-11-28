@@ -5,6 +5,8 @@ import { demoProvider } from "@/lib/chat/agent/demo";
 import { handleChatMessage } from "@/lib/chat/handle-chat";
 import { createMemoryChatStore } from "@/lib/chat/store";
 import { createMemoryDeduper } from "./dedupe";
+import { OPT_IN_CONFIRMED, OPT_OUT_CONFIRMED, SUBSCRIPTION_FAILED } from "./format";
+import { createMemorySubscriberStore } from "./subscribers";
 import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, type WhatsAppDeps } from "./webhook";
 
 const APP_URL = "https://app.test";
@@ -333,65 +335,86 @@ describe("WhatsApp webhook", () => {
     expect(res.status).toBe(400);
   });
 
-  describe("auto-subscribing passengers for proactive alerts", () => {
-    it("records real passenger chatIds when WAHA is configured", async () => {
-      const remembered: string[] = [];
+  describe("explicit opt-in for proactive alerts", () => {
+    it.each(["avisar", " Avisar! ", "/AVISAR", "avisar."])("subscribes on %j and confirms without calling the agent", async (body) => {
+      const subscribers = createMemorySubscriberStore();
+      const { chat, inputs } = fakeChat();
       const waha = fakeWaha();
       const res = await handleWhatsAppWebhook(
-        wahaEvent({ from: "553198641824@c.us", body: "de Copacabana para o Maracanã" }),
+        wahaEvent({ from: "553198641824@c.us", body }),
         noHeaders,
-        deps({
-          waha: waha.config,
-          rememberSubscriber: async (chatId) => {
-            remembered.push(chatId);
-          },
-        }),
+        deps({ chat, waha: waha.config, subscribers }),
       );
       expect(res.status).toBe(200);
-      expect(remembered).toEqual(["553198641824@c.us"]);
+      expect(inputs).toEqual([]);
+      expect(await subscribers.list()).toEqual(["553198641824@c.us"]);
+      expect(waha.sent[0]!.body.text).toBe(OPT_IN_CONFIRMED);
+      expect(OPT_IN_CONFIRMED).toContain("*parar*");
     });
 
-    it("does not record chatIds in dry-run mode, for ignored events, or when rate-limited", async () => {
-      const remembered: string[] = [];
-      const rememberSubscriber = async (chatId: string) => {
-        remembered.push(chatId);
-      };
+    it("unsubscribes on parar and explains how to come back", async () => {
+      const subscribers = createMemorySubscriberStore();
+      await subscribers.add("553198641824@c.us");
+      await subscribers.add("5521911111111@c.us");
       const waha = fakeWaha();
-
-      await handleWhatsAppWebhook(wahaEvent({ from: "5521000000001@c.us", body: "oi" }), noHeaders, deps({ rememberSubscriber }));
       await handleWhatsAppWebhook(
-        wahaEvent({ from: "120363000000000000@g.us", body: "oi" }),
+        wahaEvent({ from: "553198641824@c.us", body: "Parar!" }),
         noHeaders,
-        deps({ waha: waha.config, rememberSubscriber }),
+        deps({ waha: waha.config, subscribers }),
       );
-      await handleWhatsAppWebhook(
-        wahaEvent({ from: "5521000000002@c.us", fromMe: true, body: "oi" }),
-        noHeaders,
-        deps({ waha: waha.config, rememberSubscriber }),
-      );
-      await handleWhatsAppWebhook(
-        wahaEvent({ from: "5521000000003@c.us", body: "oi" }),
-        noHeaders,
-        deps({ waha: waha.config, allow: async () => false, rememberSubscriber }),
-      );
-
-      expect(remembered).toEqual([]);
+      expect(await subscribers.list()).toEqual(["5521911111111@c.us"]);
+      expect(waha.sent[0]!.body.text).toBe(OPT_OUT_CONFIRMED);
+      expect(OPT_OUT_CONFIRMED).toContain("*avisar*");
     });
 
-    it("still replies to the passenger if recording the subscriber throws", async () => {
+    it("does not subscribe a passenger who only asks for routes, and offers the opt-in in the reply", async () => {
+      const subscribers = createMemorySubscriberStore();
       const waha = fakeWaha();
-      const res = await handleWhatsAppWebhook(
+      await handleWhatsAppWebhook(
         wahaEvent({ body: "de Copacabana para o Maracanã" }),
         noHeaders,
-        deps({
-          waha: waha.config,
-          rememberSubscriber: async () => {
-            throw new Error("redis offline");
-          },
-        }),
+        deps({ waha: waha.config, subscribers }),
+      );
+      expect(await subscribers.list()).toEqual([]);
+      expect(waha.sent[0]!.body.text).toContain("Mande *avisar* (ou *parar* para sair)");
+    });
+
+    it.each(["pode me avisar quando chegar na Lapa?", "quero parar no Maracanã saindo de Copacabana"])(
+      "routes a sentence that merely contains the word (%j)",
+      async (body) => {
+        const subscribers = createMemorySubscriberStore();
+        await subscribers.add("5521999999999@c.us");
+        const { chat, inputs } = fakeChat();
+        const waha = fakeWaha();
+        await handleWhatsAppWebhook(wahaEvent({ body }), noHeaders, deps({ chat, waha: waha.config, subscribers }));
+        expect(inputs.map((i) => i.text)).toEqual([body]);
+        expect(await subscribers.list()).toEqual(["5521999999999@c.us"]);
+      },
+    );
+
+    it("in a dry run, replies with the confirmation but stores nothing", async () => {
+      const subscribers = createMemorySubscriberStore();
+      const res = await handleWhatsAppWebhook(wahaEvent({ body: "avisar" }), noHeaders, deps({ subscribers }));
+      expect(res.body.replies).toEqual([OPT_IN_CONFIRMED]);
+      expect(res.body.sent).toBe(false);
+      expect(await subscribers.list()).toEqual([]);
+    });
+
+    it("tells the passenger to retry when the store fails, instead of confirming", async () => {
+      const waha = fakeWaha();
+      const failing = {
+        add: async () => {},
+        remove: async () => {
+          throw new Error("redis offline");
+        },
+      };
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ body: "parar" }),
+        noHeaders,
+        deps({ waha: waha.config, subscribers: failing }),
       );
       expect(res.status).toBe(200);
-      expect(waha.sent).toHaveLength(1);
+      expect(waha.sent[0]!.body.text).toBe(SUBSCRIPTION_FAILED);
     });
   });
 });

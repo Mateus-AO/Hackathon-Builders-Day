@@ -94,7 +94,7 @@ function eventRecord(overrides: Partial<EventRecord> = {}): EventRecord {
 }
 
 describe("resolveAlertRecipients", () => {
-  it("merges env recipients and auto-subscribed passengers without duplicates", async () => {
+  it("merges env recipients and opted-in passengers without duplicates", async () => {
     const subscribers = createMemorySubscriberStore();
     await subscribers.add("553198641824@c.us");
     await subscribers.add("5521911111111@c.us");
@@ -120,14 +120,24 @@ describe("resolveAlertRecipients", () => {
 });
 
 describe("alertForEventRecord & notifyDecisionAlert", () => {
-  it("formats title with the line when present and omits it when blank", () => {
+  it("marks events detected in the GPS replay with [Replay YYYY-MM-DD] so they never look live", () => {
     expect(alertForEventRecord(eventRecord())).toEqual({
-      title: "Atraso — Linha 483",
+      title: "[Replay 2026-11-28] Atraso — Linha 483",
       message: "Linha 483 com atraso de 12 min na Av. Brasil.",
     });
+  });
+
+  it("labels a buraco as a gap in the bus operation, not a damaged road", () => {
+    const gap = eventRecord({ event: { ...eventRecord().event, kind: "buraco", line: "557" } });
+    expect(alertForEventRecord(gap)?.title).toBe("[Replay 2026-11-28] Buraco na operação — Linha 557");
+  });
+
+  it("formats manual events without the replay prefix, with the line when present and without it when blank", () => {
+    const withLine = eventRecord({ event: { ...eventRecord().event, detector: "manual" } });
+    expect(alertForEventRecord(withLine)?.title).toBe("Atraso — Linha 483");
 
     const manual = eventRecord({
-      event: { ...eventRecord().event, kind: "interdicao", line: "" },
+      event: { ...eventRecord().event, kind: "interdicao", line: "", detector: "manual" },
     });
     expect(alertForEventRecord(manual)).toEqual({
       title: "Interdição",
@@ -155,7 +165,7 @@ describe("alertForEventRecord & notifyDecisionAlert", () => {
     expect(waha.sent).toEqual([]);
   });
 
-  it("sends the approved event alert to all auto-subscribed and env recipients", async () => {
+  it("sends the approved event alert to all opted-in and env recipients", async () => {
     const waha = fakeWaha();
     const subscribers = createMemorySubscriberStore();
     await subscribers.add("553198641824@c.us");
@@ -169,7 +179,7 @@ describe("alertForEventRecord & notifyDecisionAlert", () => {
 
     expect(outcome.kind).toBe("sent");
     expect(waha.sent.map((s) => s.chatId)).toEqual(["5521911111111@c.us", "553198641824@c.us"]);
-    expect(waha.sent[0]!.text).toContain("Atraso — Linha 483");
+    expect(waha.sent[0]!.text).toContain("[Replay 2026-11-28] Atraso — Linha 483");
     expect(waha.sent[0]!.text).toContain("Linha 483 com atraso de 12 min na Av. Brasil.");
   });
 

@@ -1,9 +1,14 @@
 import { redisConfig } from "@/signals/closure-store";
 
-/** Chats de WhatsApp que já falaram com o bot e podem receber alertas proativos. */
+/** Chats de WhatsApp que pediram alertas proativos (mandaram `avisar`) e ainda não mandaram `parar`. */
 export type SubscriberStore = {
+  /** Falha no Redis cai para a memória da instância sem erro. */
   add(chatId: string): Promise<void>;
+  /** Falha no Redis lança erro: quem pediu `parar` precisa saber se ainda vai receber alertas. */
+  remove(chatId: string): Promise<void>;
   list(): Promise<string[]>;
+  /** Apaga todos os inscritos; falha no Redis lança erro. */
+  clear(): Promise<void>;
 };
 
 export const SUBSCRIBERS_KEY = "whatsapp:subscribers";
@@ -29,8 +34,15 @@ export function createMemorySubscriberStore(max = MAX_SUBSCRIBERS): SubscriberSt
         chats.delete(oldest);
       }
     },
+    async remove(chatId) {
+      const normalized = normalizeChatId(chatId);
+      if (normalized) chats.delete(normalized);
+    },
     async list() {
       return [...chats];
+    },
+    async clear() {
+      chats.clear();
     },
   };
 }
@@ -82,6 +94,12 @@ export function createRedisSubscriberStore(
         );
       }
     },
+    async remove(chatId) {
+      const normalized = normalizeChatId(chatId);
+      if (!normalized) return;
+      await fallback.remove(normalized);
+      await runCommand(["SREM", SUBSCRIBERS_KEY, normalized]);
+    },
     async list() {
       try {
         const result = await runCommand(["SMEMBERS", SUBSCRIBERS_KEY]);
@@ -98,6 +116,10 @@ export function createRedisSubscriberStore(
         );
         return fallback.list();
       }
+    },
+    async clear() {
+      await fallback.clear();
+      await runCommand(["DEL", SUBSCRIBERS_KEY]);
     },
   };
 }
