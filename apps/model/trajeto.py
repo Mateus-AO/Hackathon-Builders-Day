@@ -21,21 +21,25 @@ import numpy as np
 OFFICIAL = Path(os.environ.get('MOBILIDADE_DIR') or Path(__file__).resolve().parent / 'dados' / 'mobilidade')
 sys.path.insert(0, str(OFFICIAL / 'scripts'))
 from baseline_previsao import abre_gps, dist_m, epoch, iso  # noqa: E402
-from chegadas_observadas import carrega_gtfs, pontos_no_shape, projeta, xy  # noqa: E402
+from chegadas_observadas import carrega_gtfs, chegadas, pontos_no_shape, projeta, xy  # noqa: E402
 
 NAN = float('nan')
 JANELA = 1800          # segundos de GPS que um instante enxerga
-JANELA_TRANSITO = 1200  # passagens recentes entre dois pontos
+MESMO_DIA = 6 * 3600   # alcance das chegadas do próprio dia; nunca atravessa para outro sábado
+JANELA_TRANSITO = 1800  # passagens recentes entre dois pontos
 JANELA_GRADE = 600      # velocidade da frota por quadrícula
 FORA_DO_TRAJETO = 60    # metros
 RITMO_PADRAO = 5.0      # m/s, quando não há histórico
 LADO = 300              # metros da quadrícula
 PASSO = 150             # metros da amostragem do traçado na quadrícula
+# Trânsito recente da frota. `ultimas` passagens do mesmo par na `janela` entram com peso
+# n/(n+k); sem passagem, `corredor` é o peso da velocidade da frota (qualquer linha) na quadrícula.
+TRANSITO = {'usar': True, 'janela': JANELA_TRANSITO, 'ultimas': 5, 'k': 2.0, 'corredor': 0.75}
 
 
 class Rede:
     def __init__(self, gtfs):
-        self.stops, self.seq, self.shapes, _ = carrega_gtfs(str(gtfs))
+        self.stops, self.seq, self.shapes, self.info = carrega_gtfs(str(gtfs))
         self.indice = {s: i for i, s in enumerate(sorted(self.shapes))}
         self._pontos = {}
         self._amostras = {}
@@ -94,23 +98,40 @@ def ler_chegadas(caminho):
                 continue
 
 
+def chegadas_ate(rede, gps, instante):
+    """Chegadas do próprio dia, pelo algoritmo oficial, só com o GPS disponível no instante."""
+    vistos = {}
+    for veiculo, registros in gps.items():
+        fim = bisect.bisect_left(registros, (instante,))
+        inicio = bisect.bisect_left(registros, (instante - MESMO_DIA,))
+        disponiveis = [r for r in registros[inicio:fim] if r[5] < instante]
+        if disponiveis:
+            vistos[veiculo] = disponiveis
+    linhas, _ = chegadas(vistos, rede.stops, rede.seq, rede.shapes, rede.info)
+    return [(c[0], c[3], c[6], c[7], c[9]) for c in linhas]
+
+
 class Historico:
     """Mediana do tempo entre pontos consecutivos, por traçado e juntando todos os traçados."""
 
-    def __init__(self, caminhos):
+    def __init__(self, caminhos, do_dia=(), peso_do_dia=1):
+        """`do_dia` são chegadas do próprio dia (ver `chegadas_ate`), contadas `peso_do_dia` vezes."""
         por_traçado = collections.defaultdict(list)
         por_par = collections.defaultdict(list)
-        for caminho in caminhos:
+        fontes = [(ler_chegadas(caminho), 1) for caminho in caminhos]
+        if do_dia:
+            fontes.append((do_dia, peso_do_dia))
+        for fonte, peso in fontes:
             grupos = collections.defaultdict(list)
-            for veiculo, shape, seq, ponto, quando in ler_chegadas(caminho):
+            for veiculo, shape, seq, ponto, quando in fonte:
                 grupos[(veiculo, shape)].append((quando, seq, ponto))
             for (_, shape), chegadas in grupos.items():
                 chegadas.sort()
                 for a, b in zip(chegadas, chegadas[1:]):
                     decorrido = b[0] - a[0]
                     if b[1] == a[1] + 1 and 0 < decorrido <= 600:
-                        por_traçado[(shape, a[2], b[2])].append(decorrido)
-                        por_par[(a[2], b[2])].append(decorrido)
+                        por_traçado[(shape, a[2], b[2])] += [decorrido] * peso
+                        por_par[(a[2], b[2])] += [decorrido] * peso
         self.traçado = {k: (statistics.median(v), len(v)) for k, v in por_traçado.items()}
         self.par = {k: statistics.median(v) for k, v in por_par.items()}
 
@@ -122,10 +143,11 @@ def acumulado(valores):
 class Instante:
     """Estado da rede visto no instante T."""
 
-    def __init__(self, rede, gps, historico, instante, projecoes=None):
+    def __init__(self, rede, gps, historico, instante, projecoes=None, transito=None):
         """`projecoes` reaproveita projeções entre instantes do mesmo dia (mesma entrada, mesma saída)."""
         self.rede, self.historico, self.T = rede, historico, instante
         self._projecoes = projecoes
+        self.transito = {**TRANSITO, **(transito or {})}
         self.veiculos = {}
         self.passagens = collections.defaultdict(list)  # (a, b) -> [(fim, duração)]
         self.grade = collections.defaultdict(lambda: [0.0, 0.0])  # quadrícula -> [metros, segundos]
@@ -141,7 +163,8 @@ class Instante:
 
     def _percorrer(self, registros):
         x, y = xy([r[1] for r in registros], [r[2] for r in registros])
-        self._alimentar_grade(registros, x, y)
+        if self.transito['usar']:
+            self._alimentar_grade(registros, x, y)
         i, trecho, proprias = 0, None, []
         while i < len(registros):
             j, shape = i, registros[i][3]
@@ -240,11 +263,12 @@ class Instante:
                 linha[i] = peso * do_traçado[0] + (1 - peso) * base
             else:
                 linha[i] = base
-            lista = self.passagens.get((a, b))
-            valores = [d for fim, d in lista if fim >= self.T - JANELA_TRANSITO][-5:] if lista else []
+            lista = self.passagens.get((a, b)) if self.transito['usar'] else None
+            valores = ([d for fim, d in lista if fim >= self.T - self.transito['janela']][-self.transito['ultimas']:]
+                       if lista else [])
             if valores:
                 agora = statistics.median(valores)
-                peso = len(valores) / (len(valores) + 2)
+                peso = len(valores) / (len(valores) + self.transito['k'])
                 misto[i] = peso * agora + (1 - peso) * linha[i]
                 cob[i], recente[i], historico_coberto[i] = 1, agora, linha[i]
                 ultima[i] = valores[-1]
@@ -263,6 +287,10 @@ class Instante:
             else:
                 historico_pedaço = tempo_hist[i + 1] - tempo_hist[i]
                 grade[i] = historico_pedaço if historico_pedaço > 0 else comprimento[i] / RITMO_PADRAO
+        if self.transito['usar'] and self.transito['corredor']:
+            no_ponto = np.interp(distancias, bordas, acumulado(grade))
+            sem_passagem = cob == 0
+            misto[sem_passagem] = (linha + self.transito['corredor'] * (np.diff(no_ponto) - linha))[sem_passagem]
         perfil = {
             'd': distancias, 'ids': ids,
             'hist': acumulado(hist), 'linha': acumulado(linha), 'misto': acumulado(misto),
