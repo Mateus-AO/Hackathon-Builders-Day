@@ -3,6 +3,8 @@ import { chatRequestSchema, MAX_TEXT_CHARS } from "@/lib/chat/schema";
 import type { MessageDeduper } from "./dedupe";
 import {
   AGENT_FAILED,
+  AUDIO_FAILED,
+  formatAudioReply,
   formatChatReply,
   MEDIA_NOT_SUPPORTED,
   OPT_IN_CONFIRMED,
@@ -11,8 +13,11 @@ import {
 } from "./format";
 import { REACTION_TIMEOUT_MS, startStatusReactions, type StatusReactions } from "./reactions";
 import type { SubscriberStore } from "./subscribers";
+import type { AudioTranscriber } from "./transcribe";
 import {
   createWahaClient,
+  type DownloadedMedia,
+  type IncomingAudio,
   type IncomingWhatsAppMessage,
   isValidWahaSignature,
   parseWahaEvent,
@@ -40,6 +45,10 @@ export type WhatsAppDeps = {
   runAfterResponse?: (task: Promise<void>) => void;
   /** Limite de mensagens por passageiro; `false` não responde. */
   allow?: (userId: string) => Promise<boolean>;
+  /** Transcreve áudios recebidos pelo WAHA. Ausente: pede para o passageiro escrever. */
+  transcribe?: AudioTranscriber;
+  /** Tempo máximo para transcrever um áudio (padrão: 12 s). */
+  audioTimeoutMs?: number;
 };
 
 export type WebhookResponse = {
@@ -62,8 +71,10 @@ export type WebhookResponse = {
  * usa o pin como origem.
  */
 export const LOCATION_ONLY_TEXT = "Já mandei meu ponto de partida pelo GPS, pode seguir";
+const DEFAULT_AUDIO_TIMEOUT_MS = 12_000;
 
 type SubscriptionCommand = "avisar" | "parar";
+type ReplyResult = { replies: string[]; chat?: WebhookResponse["body"]["chat"] };
 
 /** Só o comando sozinho (`avisar`, `/Parar!`); uma frase que contém a palavra segue para o roteamento. */
 function parseSubscriptionCommand(text: string | undefined): SubscriptionCommand | undefined {
@@ -87,29 +98,90 @@ async function applySubscriptionCommand(
   }
 }
 
-function toChatRequest(message: IncomingWhatsAppMessage): ChatRequest | undefined {
-  const text = message.text?.slice(0, MAX_TEXT_CHARS) ?? (message.location ? LOCATION_ONLY_TEXT : undefined);
-  const parsed = chatRequestSchema.safeParse({
-    channel: "whatsapp",
-    userId: message.chatId,
-    text,
-    ...(message.location ? { location: message.location } : {}),
-  });
-  return parsed.success ? parsed.data : undefined;
-}
-
-async function replyTo(
-  message: IncomingWhatsAppMessage,
-  deps: WhatsAppDeps,
-): Promise<{ replies: string[]; chat?: WebhookResponse["body"]["chat"] }> {
-  const input = toChatRequest(message);
-  if (!input) return { replies: [MEDIA_NOT_SUPPORTED] };
+async function replyToChat(rawInput: unknown, deps: WhatsAppDeps, onInvalid: string): Promise<ReplyResult> {
+  const parsed = chatRequestSchema.safeParse(rawInput);
+  if (!parsed.success) return { replies: [onInvalid] };
   try {
-    const response = await deps.chat(input);
+    const response = await deps.chat(parsed.data);
     return { replies: [formatChatReply(response, deps.appUrl)], chat: { status: response.status, sources: response.sources } };
   } catch (error) {
     console.error("[whatsapp] chat falhou", error instanceof Error ? error.name : "erro");
     return { replies: [AGENT_FAILED] };
+  }
+}
+
+async function replyToText(chatId: string, text: string, deps: WhatsAppDeps, onInvalid: string): Promise<ReplyResult> {
+  const command = parseSubscriptionCommand(text);
+  if (command) {
+    return { replies: [await applySubscriptionCommand(command, chatId, deps)] };
+  }
+  return replyToChat({ channel: "whatsapp", userId: chatId, text: text.slice(0, MAX_TEXT_CHARS) }, deps, onInvalid);
+}
+
+async function replyToAudio(
+  chatId: string,
+  audio: IncomingAudio,
+  client: WahaClient | undefined,
+  deps: WhatsAppDeps,
+): Promise<ReplyResult> {
+  if (!client || !audio.url || !deps.transcribe) {
+    return { replies: [AUDIO_FAILED] };
+  }
+
+  let downloaded: DownloadedMedia;
+  try {
+    downloaded = await client.downloadMedia(audio.url, undefined, audio.mediaType);
+  } catch (error) {
+    console.warn("[whatsapp] falha ao processar áudio", "download", error instanceof Error ? error.name : "erro");
+    return { replies: [AUDIO_FAILED] };
+  }
+
+  let transcript: string;
+  try {
+    const raw = await deps.transcribe(downloaded, AbortSignal.timeout(deps.audioTimeoutMs ?? DEFAULT_AUDIO_TIMEOUT_MS));
+    transcript = raw.trim().slice(0, MAX_TEXT_CHARS).trim();
+  } catch (error) {
+    console.warn("[whatsapp] falha ao processar áudio", "transcribe", error instanceof Error ? error.name : "erro");
+    return { replies: [AUDIO_FAILED] };
+  }
+  if (!transcript) {
+    console.warn("[whatsapp] falha ao processar áudio", "transcribe", "EmptyTranscript");
+    return { replies: [AUDIO_FAILED] };
+  }
+
+  const result = await replyToText(chatId, transcript, deps, AUDIO_FAILED);
+  if (result.replies.length === 1 && result.replies[0] === AUDIO_FAILED) {
+    return result;
+  }
+  return {
+    ...result,
+    replies: result.replies.map((reply) => formatAudioReply(transcript, reply)),
+  };
+}
+
+async function replyTo(
+  message: IncomingWhatsAppMessage,
+  client: WahaClient | undefined,
+  deps: WhatsAppDeps,
+): Promise<ReplyResult> {
+  const { content } = message;
+  switch (content.kind) {
+    case "text":
+      return replyToText(message.chatId, content.text, deps, MEDIA_NOT_SUPPORTED);
+    case "location":
+      return replyToChat(
+        { channel: "whatsapp", userId: message.chatId, text: LOCATION_ONLY_TEXT, location: content.location },
+        deps,
+        MEDIA_NOT_SUPPORTED,
+      );
+    case "audio":
+      return replyToAudio(message.chatId, content.audio, client, deps);
+    case "unsupported":
+      return { replies: [MEDIA_NOT_SUPPORTED] };
+    default: {
+      const _exhaustive: never = content;
+      return _exhaustive;
+    }
   }
 }
 
@@ -180,10 +252,7 @@ async function answer(
   deps: WhatsAppDeps,
   client: WahaClient | undefined,
 ): Promise<WebhookResponse> {
-  const command = parseSubscriptionCommand(message.text);
-  const { replies, chat } = command
-    ? { replies: [await applySubscriptionCommand(command, message.chatId, deps)], chat: undefined }
-    : await replyTo(message, deps);
+  const { replies, chat } = await replyTo(message, client, deps);
   if (!client) {
     return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: false, chat } };
   }
