@@ -3,7 +3,8 @@
 Holdout padrão: pedidos de 21/11 às 14:10 UTC, com histórico apenas de 07 e 14/11.
 A conta usa o `avaliar_previsao.py` oficial.
 
-    python avaliar_local.py                      # mede o modelo
+    python avaliar_local.py --sem-gbm            # mede a heurística no traçado
+    python avaliar_local.py                      # treina o LightGBM e mede
     python avaliar_local.py --estatisticas data/segment_stats.json
 """
 import argparse
@@ -87,6 +88,7 @@ def main():
     parser.add_argument('--instante', default='14:10', help='Hora UTC do holdout, HH:MM.')
     parser.add_argument('--dia', default='21', choices=DIAS)
     parser.add_argument('--estatisticas', type=Path, help='Só exporta o JSON de trechos (3 sábados).')
+    parser.add_argument('--sem-gbm', action='store_true', help='Mede só a heurística no traçado.')
     args = parser.parse_args()
 
     if args.estatisticas:
@@ -111,7 +113,7 @@ def main():
          '--gps', str(D / 'historico' / f'gps-2026-11-{args.dia}.jsonl.xz'),
          '--gtfs', str(D / 'referencias' / 'gtfs_schedule.zip'),
          '--historico', *[str(historico(d)) for d in DIAS if d != args.dia],
-         '--pedidos', str(pedidos), '--saida', str(previsoes)],
+         '--pedidos', str(pedidos), '--saida', str(previsoes), *(['--sem-gbm'] if args.sem_gbm else [])],
         check=True,
     )
     medir(previsoes, pedidos, historico(args.dia))
