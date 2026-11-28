@@ -108,6 +108,70 @@ export function triageSource(model: string): { label: string; isAi: boolean } {
 
 export const percent = (value: number) => `${Math.round(value * 100)}%`;
 
+export const RECOMMENDATION_LABEL: Record<TriageRecommendation, string> = { avisar: "Avisar", nao_avisar: "Não avisar" };
+
+/** Selo curto do item da fila: quem triou, o que recomendou e com que confiança (a do triador, não a do detector). */
+export function triageBadge(triage: { model: string; recommendation: TriageRecommendation; confidence: number }): string {
+  const who = triageSource(triage.model).isAi ? "IA" : "Regra";
+  return `${who}: ${RECOMMENDATION_LABEL[triage.recommendation].toLowerCase()} · ${percent(triage.confidence)}`;
+}
+
+/** Como o texto do aviso entra na decisão: `required` exige, `optional` aceita vazio, `none` nem mostra o campo. */
+export type TextMode = "required" | "optional" | "none";
+
+export type VerdictOption = {
+  verdict: HumanVerdict;
+  /** Rótulo pelo resultado para o passageiro, não pelo nome da ação. */
+  label: string;
+  /** O que o passageiro recebe, visível antes do clique. */
+  effect: string;
+  /** Esta decisão publica um aviso (só então cabe criar interdição junto). */
+  publishes: boolean;
+  text: TextMode;
+};
+
+/** As três escolhas do operador e o efeito de cada uma, que depende do que a IA recomendou (tabela do README). */
+export function verdictOptions(recommendation: TriageRecommendation): VerdictOption[] {
+  const adjust: VerdictOption = {
+    verdict: "ajustou",
+    label: "Avisar com outro texto",
+    effect: "Você escreve o aviso e o passageiro recebe exatamente esse texto.",
+    publishes: true,
+    text: "required",
+  };
+  if (recommendation === "avisar") {
+    return [
+      { verdict: "aceitou", label: "Publicar o aviso sugerido", effect: "O passageiro recebe o texto sugerido pela IA.", publishes: true, text: "none" },
+      adjust,
+      { verdict: "rejeitou", label: "Não avisar", effect: "Nada é publicado ao passageiro.", publishes: false, text: "none" },
+    ];
+  }
+  return [
+    { verdict: "aceitou", label: "Não avisar o passageiro", effect: "Nada é publicado ao passageiro.", publishes: false, text: "none" },
+    adjust,
+    {
+      verdict: "rejeitou",
+      label: "Avisar mesmo assim",
+      effect: "O passageiro recebe o seu texto, ou a descrição do evento se você deixar o campo vazio.",
+      publishes: true,
+      text: "optional",
+    },
+  ];
+}
+
+/** Valor de uma célula do CSV em palavras (a prévia traduz; o arquivo baixado fica como está). */
+export function csvCellLabel(column: string, value: string): string {
+  switch (column) {
+    case "tipo": return KIND_LABEL[value as EventKind] ?? value;
+    case "confianca": return value !== "" && Number.isFinite(Number(value)) ? percent(Number(value)) : value;
+    case "recomendacao": return RECOMMENDATION_LABEL[value as TriageRecommendation] ?? value;
+    case "decisao_humana": return VERDICT_LABEL[value as HumanVerdict] ?? value;
+    case "modelo_detector": return value === MANUAL_DETECTOR ? "Manual" : value;
+    case "texto_final": return value || "Nada publicado";
+    default: return value;
+  }
+}
+
 /** O aviso que a decisão publica, pela tabela do README (vazio = nada publicado). */
 export function previewFinalText(input: {
   verdict: HumanVerdict;
@@ -246,18 +310,11 @@ export function buildDecisionBody(record: EventRecord, draft: DecisionDraft, ope
   if (verdict === "ajustou" && !text) return { ok: false, error: "Ajustar exige o texto do aviso." };
 
   const body: DecisionBody = { verdict, operator: name.slice(0, 60) };
-  const sendsText = verdict === "ajustou" || (verdict === "rejeitou" && record.triage.recommendation === "nao_avisar");
-  if (sendsText && text) body.text = text.slice(0, 240);
+  const option = verdictOptions(record.triage.recommendation).find((o) => o.verdict === verdict)!;
+  if (option.text !== "none" && text) body.text = text.slice(0, 240);
 
   if (draft.withClosure) {
-    const published = previewFinalText({
-      verdict,
-      recommendation: record.triage.recommendation,
-      suggestedText: record.triage.suggestedText,
-      description: record.event.description,
-      text,
-    });
-    if (!published) return { ok: false, error: "Interdição só com aviso publicado: esta decisão não publica nada." };
+    if (!option.publishes) return { ok: false, error: "Interdição só com aviso publicado: esta decisão não publica nada." };
     const radius = parseRadius(draft.closure.radiusMeters);
     if (!radius.ok) return radius;
     if (draft.closure.modes.length === 0) return { ok: false, error: "Escolha ao menos um modo para a interdição." };

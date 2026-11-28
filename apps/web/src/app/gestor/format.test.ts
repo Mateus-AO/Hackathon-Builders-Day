@@ -4,6 +4,7 @@ import {
   buildClosureBody,
   buildDecisionBody,
   buildManualEventBody,
+  csvCellLabel,
   evidenceToRio,
   formatRioClock,
   initialDecisionDraft,
@@ -13,7 +14,9 @@ import {
   replaySteps,
   sortQueue,
   toRioIso,
+  triageBadge,
   triageSource,
+  verdictOptions,
   type DecisionDraft,
 } from "./format";
 
@@ -241,5 +244,70 @@ describe("buildClosureBody", () => {
     expect(buildClosureBody({ ...base, reason: "" }, "Ana").ok).toBe(false);
     expect(buildClosureBody({ ...base, modes: [] }, "Ana").ok).toBe(false);
     expect(buildClosureBody({ ...base, lat: "", lng: "" }, "Ana").ok).toBe(false);
+  });
+});
+
+describe("verdictOptions diz o efeito de cada decisão antes do clique", () => {
+  it("com IA avisar: publicar o sugerido, avisar com outro texto, não avisar", () => {
+    const options = verdictOptions("avisar");
+    expect(options.map((o) => [o.verdict, o.label])).toEqual([
+      ["aceitou", "Publicar o aviso sugerido"],
+      ["ajustou", "Avisar com outro texto"],
+      ["rejeitou", "Não avisar"],
+    ]);
+    expect(options.every((o) => o.effect.length > 0)).toBe(true);
+  });
+
+  it("com IA não avisar: não avisar, avisar com outro texto, avisar mesmo assim", () => {
+    expect(verdictOptions("nao_avisar").map((o) => [o.verdict, o.label])).toEqual([
+      ["aceitou", "Não avisar o passageiro"],
+      ["ajustou", "Avisar com outro texto"],
+      ["rejeitou", "Avisar mesmo assim"],
+    ]);
+  });
+
+  it.each(["avisar", "nao_avisar"] as const)("com IA %s, publishes bate com o que a decisão realmente publica", (recommendation) => {
+    for (const option of verdictOptions(recommendation)) {
+      const published = previewFinalText({ verdict: option.verdict, recommendation, suggestedText: "sugerido", description: "descrição", text: "meu texto" });
+      expect(option.publishes, `${recommendation}/${option.verdict}`).toBe(published !== "");
+    }
+  });
+
+  it("o campo de texto é obrigatório só ao ajustar e opcional só ao avisar contra a IA", () => {
+    expect(verdictOptions("avisar").map((o) => o.text)).toEqual(["none", "required", "none"]);
+    expect(verdictOptions("nao_avisar").map((o) => o.text)).toEqual(["none", "required", "optional"]);
+  });
+
+  it("decisão que não publica recusa interdição no corpo", () => {
+    const r = record({ recommendation: "nao_avisar" });
+    expect(buildDecisionBody(r, draft(r, { verdict: "aceitou", withClosure: true }), "ana").ok).toBe(false);
+    expect(buildDecisionBody(r, draft(r, { verdict: "rejeitou", withClosure: true }), "ana").ok).toBe(true);
+  });
+});
+
+describe("triageBadge", () => {
+  const base = { model: "claude-haiku-5-5", recommendation: "nao_avisar", confidence: 0.2 } as const;
+  it("mostra a confiança da IA, não a do detector", () => {
+    expect(triageBadge(base)).toBe("IA: não avisar · 20%");
+  });
+  it("a regra de fallback nunca vira IA", () => {
+    expect(triageBadge({ ...base, model: "regra-triagem-v1", recommendation: "avisar", confidence: 0.6 })).toBe("Regra: avisar · 60%");
+  });
+});
+
+describe("csvCellLabel traduz a prévia sem mexer no arquivo", () => {
+  it("traduz recomendação, decisão, tipo, confiança e detector manual", () => {
+    expect(csvCellLabel("recomendacao", "nao_avisar")).toBe("Não avisar");
+    expect(csvCellLabel("recomendacao", "avisar")).toBe("Avisar");
+    expect(csvCellLabel("decisao_humana", "aceitou")).toBe("Aceitou");
+    expect(csvCellLabel("tipo", "viagem_nao_saiu")).toBe("Viagem não saiu");
+    expect(csvCellLabel("confianca", "0.93")).toBe("93%");
+    expect(csvCellLabel("modelo_detector", "manual")).toBe("Manual");
+  });
+  it("deixa texto livre e valores desconhecidos como vieram", () => {
+    expect(csvCellLabel("texto_final", "Aviso: rua fechada")).toBe("Aviso: rua fechada");
+    expect(csvCellLabel("texto_final", "")).toBe("Nada publicado");
+    expect(csvCellLabel("tipo", "outro")).toBe("outro");
+    expect(csvCellLabel("confianca", "")).toBe("");
   });
 });
