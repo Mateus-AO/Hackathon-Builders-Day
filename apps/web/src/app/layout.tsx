@@ -5,6 +5,8 @@ import "./koe/koe.css";
 export const metadata: Metadata = {
   title: "koé",
   description: "Rotas de ônibus, metrô e VLT no Rio que desviam de interdições e riscos.",
+  openGraph: { title: "koé" },
+  twitter: { card: "summary_large_image", title: "koé" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#3e3efa" };
