@@ -69,15 +69,21 @@ function runCli(system, schema, prompt) {
     const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"], shell: false });
     let stdout = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), CLI_TIMEOUT_MS);
+    const cleanup = () => {
+      clearTimeout(timer);
+      rmSync(cwd, { recursive: true, force: true });
+    };
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
       if (stdout.length > 1_000_000) child.kill("SIGKILL");
     });
     child.stderr.resume();
-    child.on("error", reject);
+    child.on("error", (error) => {
+      cleanup();
+      reject(error);
+    });
     child.on("close", (code) => {
-      clearTimeout(timer);
-      rmSync(cwd, { recursive: true, force: true });
+      cleanup();
       if (code !== 0) return reject(new Error(`CLI saiu com código ${code}`));
       try {
         resolve(parse(stdout));
@@ -102,7 +108,8 @@ function readBody(req) {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
         reject(new Error("too_big"));
-        req.destroy();
+        req.removeAllListeners("data");
+        req.resume();
       } else chunks.push(chunk);
     });
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
@@ -125,24 +132,26 @@ const server = createServer(async (req, res) => {
   if (req.method !== "POST") return send(res, 405, { error: "method" });
   if (!secretMatches(req.headers["x-bridge-secret"])) return send(res, 401, { error: "unauthorized" });
   if (running >= MAX_CONCURRENT) return send(res, 503, { error: "busy" });
-
-  let body;
-  try {
-    body = JSON.parse(await readBody(req));
-  } catch (error) {
-    return send(res, error.message === "too_big" ? 413 : 400, { error: "body" });
-  }
-  if (!validRequest(body)) return send(res, 400, { error: "shape" });
-
+  // Reserva a vaga antes de qualquer await, para uma rajada não passar de MAX_CONCURRENT.
   running++;
   try {
-    const output = await runCli(body.system, body.schema, body.prompt);
-    send(res, 200, { output });
-    // Só passo e tempo: nunca o texto do passageiro nem o segredo.
-    console.log(`${body.step} ok ${Date.now() - began}ms`);
-  } catch (error) {
-    send(res, 502, { error: "cli" });
-    console.log(`${body.step} falhou (${error.message}) ${Date.now() - began}ms`);
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (error) {
+      return send(res, error.message === "too_big" ? 413 : 400, { error: "body" });
+    }
+    if (!validRequest(body)) return send(res, 400, { error: "shape" });
+
+    try {
+      const output = await runCli(body.system, body.schema, body.prompt);
+      send(res, 200, { output });
+      // Só passo e tempo: nunca o texto do passageiro nem o segredo.
+      console.log(`${body.step} ok ${Date.now() - began}ms`);
+    } catch (error) {
+      send(res, 502, { error: "cli" });
+      console.log(`${body.step} falhou (${error.message}) ${Date.now() - began}ms`);
+    }
   } finally {
     running--;
   }

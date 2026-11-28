@@ -10,7 +10,7 @@
 
 | Pessoa | Login | Frente | Pastas |
 |---|---|---|---|
-| Mateus (lead) | `@Mateus-AO` | Setup Next.js/TS, Agente de IA, API Orchestrator, Webhook WAHA & Deploy | `apps/web/src/app/api`, `apps/web/src/lib/agent`, `apps/web/src/domain` |
+| Mateus (lead) | `@Mateus-AO` | Setup Next.js/TS, Agente de IA, API Orchestrator, Webhook WAHA & Deploy | `apps/web/src/app/api`, `apps/web/src/lib/chat`, `apps/web/src/domain`, `tools/agent-bridge` |
 | Theo | `@TheoAmbrosio` | Modelo de previsão de tempo de chegada dos ônibus (ETAs/atrasos no `TransitSignalProvider`) & CSVs Trilha 1 | `apps/model` |
 | Fraga (Lucas) | `@fragadmsc` | Grafo GTFS em memória & Motor de Rotas | `apps/routing` (ou `apps/web/src/lib/routing`) |
 | Ryan | `@ry4n-felinto` | Web Frontend (Super App: Passageiro + Gestor Público/Mapa), Design, Pitch & README | `apps/web/src/app`, `apps/web/src/components` |

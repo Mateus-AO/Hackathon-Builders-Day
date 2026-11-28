@@ -34,6 +34,8 @@ export class AgentChain {
         this.log(`agente ${step} ${provider.name} falhou (${kind}) ${Date.now() - began}ms`);
       }
     }
+    // Todos falharam: o próximo passo vai direto ao demo, sem repetir quem já estourou.
+    this.start = this.links.length;
     const value = await call(demoProvider, AbortSignal.timeout(1000));
     return { value, source: "demo" };
   }
