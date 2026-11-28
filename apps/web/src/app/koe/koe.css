@@ -88,10 +88,10 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-bubble { max-width: 85%; padding: 10px 14px; border-radius: 16px; font-size: 15px; white-space: pre-line; animation: koe-rise .3s ease-out both; }
 .koe-bubble.user { align-self: flex-end; background: var(--koe-primary); color: #fff; border-bottom-right-radius: 4px; }
 .koe-bubble.koe { align-self: flex-start; background: var(--koe-surface); box-shadow: 0 0 0 1px var(--koe-border); border-bottom-left-radius: 4px; }
-.koe-bubble.thinking { display: flex; gap: 5px; padding: 14px; }
-.koe-bubble.thinking span { width: 7px; height: 7px; border-radius: 4px; background: var(--koe-text-3); animation: koe-blink 1s infinite; }
-.koe-bubble.thinking span:nth-child(2) { animation-delay: .15s; }
-.koe-bubble.thinking span:nth-child(3) { animation-delay: .3s; }
+.koe-loading { display: flex; flex-direction: column; gap: 8px; width: min(260px, 75%); }
+.koe-loading-label { font-size: 14px; color: var(--koe-text-3); }
+.koe-loading-track { display: block; height: 6px; border-radius: 3px; background: var(--koe-soft); overflow: hidden; }
+.koe-loading-track span { display: block; height: 100%; border-radius: 3px; background: var(--koe-primary); transition-property: width; transition-timing-function: ease-out; }
 
 .koe-cta { min-height: 48px; border-radius: 14px; border: 0; background: var(--koe-primary); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; }
 
@@ -140,8 +140,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-dev { max-width: 480px; margin: 0 auto; padding: 16px; font-size: 13px; color: var(--koe-text-3); }
 
 @keyframes koe-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@keyframes koe-blink { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .koe-bubble, .koe-card, .koe-bubble.thinking span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .koe-bubble, .koe-card { animation: none; } }
 
 /* ---- v9: telas completas ---- */
 .koe-screen { position: relative; padding-bottom: 72px; }

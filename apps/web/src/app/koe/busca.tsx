@@ -5,11 +5,12 @@ import type { RankedRoute } from "@/domain/types";
 import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, placeName, rideLegs, walkSeconds } from "./format";
 import { ArrowRight, Back, Badge, Simulado } from "./ui";
 import type { Chat } from "./use-chat";
+import { stepLabel } from "./use-progress";
 
 const SUGGESTIONS = ["Quero ir pra Lapa saindo de Botafogo", "Do Maracanã até Copacabana", "Da Central pro Santos Dumont"];
 
 export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void; onOpen: (route: RankedRoute) => void }) {
-  const { busy, gps, turns, answer, send, askGps } = chat;
+  const { busy, progress, gps, turns, answer, send, askGps } = chat;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -85,10 +86,11 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
               </li>
             ))}
             {busy && (
-              <li className="koe-bubble koe thinking" aria-label="Procurando rotas">
-                <span />
-                <span />
-                <span />
+              <li className="koe-bubble koe koe-loading" role="status">
+                <span className="koe-loading-label">{stepLabel(progress.pct)}…</span>
+                <span className="koe-loading-track" aria-hidden>
+                  <span style={{ width: `${progress.pct}%`, transitionDuration: `${progress.ms}ms` }} />
+                </span>
               </li>
             )}
           </ol>
