@@ -40,7 +40,6 @@ export type WhatsAppDeps = {
   isFirstDelivery?: MessageDeduper;
   /**
    * Inscrições pedidas com `avisar`/`parar`. Só grava com WAHA ligado: o dry run só mostra a resposta.
-   * As reações de status (🤔, veículo, 👍) também só vão para quem está inscrito.
    */
   subscribers?: Pick<SubscriberStore, "add" | "remove" | "list">;
   /** Mantém viva a fila de reações depois da resposta HTTP (o `after` do Next na rota). */
@@ -255,12 +254,9 @@ export async function handleWhatsAppWebhook(
   }
 
   const client = deps.waha ? createWahaClient(deps.waha) : undefined;
-  const subscribers = deps.subscribers;
-  const reactions =
-    client && subscribers
-      ? startStatusReactions({
+  const reactions = client
+    ? startStatusReactions({
           react: (reaction) => client.react(message.messageId, reaction, REACTION_TIMEOUT_MS),
-          optedIn: async () => (await subscribers.list()).includes(message.chatId),
         })
       : undefined;
   let replied = false;
