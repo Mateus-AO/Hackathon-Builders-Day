@@ -1,10 +1,8 @@
 import type { TransitSignal, TransitSignalProvider } from "@/domain/types";
+import { isRecord } from "./guards";
 
-/** Menor que o orçamento de 2 s de uma consulta de rota. */
-const TIMEOUT_MS = 1500;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** Folga abaixo do 1,5 s que `getSignals` promete, para o resto da composição caber. */
+const TIMEOUT_MS = 1300;
 
 const isOptionalNumberIn = (value: unknown, min: number, max: number): value is number | undefined =>
   value === undefined || (typeof value === "number" && value >= min && value <= max);

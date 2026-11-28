@@ -10,11 +10,12 @@ As duas trilhas disputam o mesmo pódio (1º, 2º e 3º lugar), com os mesmos 6 
 
 - Origem: Desafio 10 do Desafio Rio (programa de inovação aberta da Prefeitura), com órgão demandante Secretaria Municipal de Transportes (SMTR). Ainda não existe edital de contratação, apenas consulta pública sinalizando intenção de contratar.
 - Problema: cerca de 3 milhões de passageiros por dia usam o transporte municipal do Rio sem informação em tempo real de quando o próximo ônibus chega. A SMTR tem o planejado (GTFS estático) e o realizado (GPS), mas não cruza as duas bases em tempo real; atrasos, viagens não realizadas e desvios só são apurados horas depois ou no dia seguinte.
-- Objetivo: responder em tempo real quando o próximo ônibus chega, o que saiu do planejado e o que vale avisar ao passageiro.
+- Desafio (repo oficial atualizado em 28/11, commit `9dddd6a`): até as 18h, construir um produto com agentes de IA que use os dados da Prefeitura para resolver um problema de mobilidade no Rio. **O time escolhe o problema, o usuário e o formato da solução.**
+- O monitor da Prefeitura (responder quando o próximo ônibus chega, o que saiu do planejado e o que vale avisar ao passageiro) virou uma referência opcional: cada time pode explorar qualquer um dos níveis abaixo ou seguir outro caminho.
 
-### Os três níveis e o bônus
+### Os três níveis do monitor (opcionais) e o bônus
 
-A fonte recomenda construir os níveis na ordem:
+Para quem quiser explorar o monitor proposto pela Prefeitura:
 
 | Nível | O que construir | Meta de referência da Prefeitura |
 | --- | --- | --- |
@@ -22,21 +23,23 @@ A fonte recomenda construir os níveis na ordem:
 | 2. Detector de eventos | Atraso, viagem que não saiu, mudança de itinerário, comboio e buraco de intervalo, gravados com hora, linha, veículo e evidência | Alerta disponível em até 2 minutos |
 | 3. Agente de triagem | Um segundo modelo avalia cada alerta, dá grau de confiança e sugere se vale avisar o público e com qual texto. Um operador humano aceita, rejeita ou ajusta, e a decisão fica registrada | 85% de concordância entre a IA e o operador |
 
-- **Bônus:** publicar o resultado como feed GTFS-realtime, com Trip Updates, Vehicle Positions e Service Alerts.
-- **Sobre focar só no Nível 1:** é permitido (entregando previsão no deploy e os dois CSVs), mas Fluxo Agêntico vale 20 pontos na rubrica geral e uma entrega sem agente pontua pouco nesse critério.
+- **Opção para quem desenvolver o monitor:** publicar o resultado como feed GTFS-realtime, com Trip Updates, Vehicle Positions e Service Alerts.
+- **Sobre focar só no Nível 1:** é permitido (disponibilizando a previsão no deploy; os CSVs são opcionais), mas Fluxo Agêntico vale 20 pontos na rubrica geral e uma entrega sem agente pontua pouco nesse critério.
 - **Operador do Nível 3:** uma pessoa do time.
 - **Modelo diferente na triagem (Nível 3):** a Prefeitura pede que quem avalia o alerta não seja o mesmo modelo que gerou o evento. Vale outro modelo, outro fornecedor ou um detector por regras combinado com um modelo de linguagem na triagem. Cada linha deve registrar qual modelo foi usado. Usar o mesmo modelo com outro prompt não atende ao pedido, e o time deve declarar isso no README caso faça assim.
 - **Eventos como candidatos:** os dados não trazem viagens canceladas nem desvios confirmados pela SMTR. Todo evento detectado é um candidato e deve vir com evidência e grau de confiança.
 
 ### Entregáveis da Trilha 1
 
+Até a mudança de 28/11 às 15h39, os dois CSVs de previsão eram obrigatórios. Agora só o produto publicado e o código com README são. Quem trabalhar com previsão de chegada pode usar os CSVs para demonstrar a precisão.
+
 | Item | Obrigatório | Arquivo ou referência | Como é avaliado |
 | --- | --- | --- | --- |
-| Produto publicado | Sim | Link do deploy e exemplo de uso no README | Jurado testa o fluxo no próprio computador e aplica a rubrica de Produto. Se usar replay dos dados fornecidos, o horário simulado deve ficar visível |
-| Previsões do caso adicional | Sim | `previsoes-caso-adicional.csv` | Nota calculada por [avaliar_previsao.py](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/scripts/avaliar_previsao.py) contra as chegadas que ficam com os jurados |
-| Previsões do caso principal | Sim | `previsoes-caso-principal.csv` | Idem |
-| Eventos detectados (Nível 2) | Não, mas pesa | `eventos.csv` (formato de [modelo-eventos.csv](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/referencias/modelo-eventos.csv)) | Jurados leem a evidência de cada evento (não existe gabarito) |
-| Decisões de triagem (Nível 3) | Não, mas pesa | `decisoes.csv` (formato de [modelo-decisoes.csv](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/referencias/modelo-decisoes.csv)) | Jurados conferem que houve decisão humana registrada |
+| Produto publicado | Sim | Link do deploy e exemplo de uso no README | Jurado testa o fluxo no próprio computador e aplica a rubrica de Produto. Se usar replay dos dados fornecidos, o horário simulado deve ficar visível. Exemplos do repo oficial: um passageiro escolhe linha e ponto e consulta a previsão no horário simulado; ou, com foco na operação, o jurado examina um alerta e decide se ele merece aviso |
+| Previsões do caso adicional | Opcional | `previsoes-caso-adicional.csv` | Nota calculada por [avaliar_previsao.py](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/scripts/avaliar_previsao.py) contra as chegadas que ficam com os jurados |
+| Previsões do caso principal | Opcional | `previsoes-caso-principal.csv` | Idem |
+| Eventos detectados (Nível 2) | Opcional | `eventos.csv` (formato de [modelo-eventos.csv](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/referencias/modelo-eventos.csv)) | Jurados leem a evidência de cada evento (não existe gabarito) |
+| Decisões de triagem (Nível 3) | Opcional | `decisoes.csv` (formato de [modelo-decisoes.csv](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/referencias/modelo-decisoes.csv)) | Jurados conferem que houve decisão humana registrada |
 | Código e README do time | Sim | Repositório público no GitHub | Regras do [README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md) |
 
 ### Formatos dos CSVs da Trilha 1

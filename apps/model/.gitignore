@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+dados/
+saida/
+.uv-cache/
+.pytest_cache/
+data/trafego_tipico_bq_sabado.json
+data/trafego_tipico_bq_dia_util.json
+data/trafego_tipico_bq_domingo.json
