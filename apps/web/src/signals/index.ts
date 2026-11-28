@@ -3,7 +3,6 @@ import { createHttpTransitSignalProvider } from "./http";
 import { RIO_SAMPLE_ZONES } from "./samples";
 import { createStubTransitSignalProvider } from "./stub";
 
-export { RIO_SAMPLE_ZONES } from "./samples";
 export { createStubTransitSignalProvider, type SampleZone } from "./stub";
 
 /**

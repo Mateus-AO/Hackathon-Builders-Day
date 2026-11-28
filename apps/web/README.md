@@ -26,7 +26,7 @@ if (signals.get(segment.id)?.blocked) {
 }
 ```
 
-`getSignals` aceita um lote de trechos; chame uma vez por consulta, não uma vez por aresta.
+`getSignals` aceita um lote de trechos; não chame uma vez por aresta. O stub aguenta o grafo inteiro, mas um serviço remoto tem 1,5 s para responder: mande só os trechos candidatos (calcule as rotas, consulte, descarte os bloqueados e recalcule).
 
 ## Stub e serviço remoto
 
@@ -44,4 +44,4 @@ POST $TRANSIT_SIGNAL_URL
 { "signals": { "<segment.id>": { "blocked": false, "riskScore": 0.4, "delaySeconds": 120, "reasons": ["..."] } } }
 ```
 
-`riskScore` (0 a 1) e `delaySeconds` são opcionais. Trecho omitido está livre. Erro HTTP, resposta fora do formato ou mais de 1,5 s fazem `getSignals` rejeitar; não há queda para o stub.
+`riskScore` (0 a 1) e `delaySeconds` são opcionais (ausentes ou `null`). Trecho omitido está livre. Erro HTTP, resposta fora do formato ou mais de 1,5 s fazem `getSignals` rejeitar; não há queda para o stub.

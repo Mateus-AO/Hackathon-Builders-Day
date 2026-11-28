@@ -52,6 +52,16 @@ describe("remote TransitSignalProvider (TRANSIT_SIGNAL_URL)", () => {
     expect(signals.get("b")).toEqual({ blocked: false, reasons: [] });
   });
 
+  it("treats null optional fields as absent, as many serializers send them", async () => {
+    const url = await replyWith({
+      signals: { a: { blocked: false, riskScore: null, delaySeconds: null, reasons: [] } },
+    });
+
+    const signals = await providerFor(url).getSignals([segment("a")], AT);
+
+    expect(signals.get("a")).toStrictEqual({ blocked: false, reasons: [] });
+  });
+
   it("rejects instead of falling back to samples when the service errors", async () => {
     const url = await replyWith({}, 503);
 

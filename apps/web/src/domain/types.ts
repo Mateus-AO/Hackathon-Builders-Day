@@ -46,6 +46,7 @@ export type CandidateRoute = {
   fareCents: number;
 };
 
+/** Se a mesma rota ganha duas categorias, vem uma entrada para cada, com o mesmo `id`. */
 export type RankedRoute = CandidateRoute & {
   category: RankCategory;
   /** Por que esta rota, em português, para mostrar ao passageiro. */

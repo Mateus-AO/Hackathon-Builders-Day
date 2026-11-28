@@ -11,7 +11,10 @@ const isOptionalNumberIn = (value: unknown, min: number, max: number): value is 
 
 function parseSignal(value: unknown, segmentId: string): TransitSignal {
   if (isRecord(value)) {
-    const { blocked, riskScore, delaySeconds, reasons } = value;
+    const { blocked, reasons } = value;
+    // `null` vale como ausente: é o que muitos serializadores mandam.
+    const riskScore = value.riskScore ?? undefined;
+    const delaySeconds = value.delaySeconds ?? undefined;
     if (
       typeof blocked === "boolean" &&
       Array.isArray(reasons) &&
