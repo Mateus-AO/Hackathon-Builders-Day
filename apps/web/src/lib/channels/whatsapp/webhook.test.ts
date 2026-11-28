@@ -388,10 +388,16 @@ describe("WhatsApp webhook", () => {
 
     const emojis = (waha: ReturnType<typeof fakeWaha>) => waha.reactions.map((r) => r.body.reaction);
 
+    /** Deixa o relógio falso correr até a fila do `after` terminar. */
+    async function drain(queues: Promise<void>[]) {
+      await vi.advanceTimersByTimeAsync(REACTION_TIMEOUT_MS * 4);
+      await Promise.all(queues);
+    }
+
     it("reacts 🤔 on arrival, a vehicle after 1s and 👍 once the reply is sent", async () => {
       const waha = fakeWaha();
       const { res, queues } = await run(waha, { subscribers: await optedIn() }, 1500);
-      await Promise.all(queues);
+      await drain(queues);
 
       expect(res.status).toBe(200);
       expect(res.body.sent).toBe(true);
@@ -410,13 +416,20 @@ describe("WhatsApp webhook", () => {
       expect(queues).toHaveLength(1);
     });
 
-    it("never sends a vehicle when the reply goes out before 1s, not even later", async () => {
+    it("sends the reply at once on a reply under 1s, then the vehicle and 👍 with a visible window each", async () => {
       const waha = fakeWaha();
-      const { queues } = await run(waha, { subscribers: await optedIn() }, 200);
-      await Promise.all(queues);
-      await vi.advanceTimersByTimeAsync(5000);
+      const { res, queues } = await run(waha, { subscribers: await optedIn() }, 200);
 
-      expect(emojis(waha)).toEqual([THINKING_REACTION, DONE_REACTION]);
+      expect(res.body.sent).toBe(true);
+      expect(waha.order.slice(0, 2)).toEqual(["reaction", "sendText"]);
+      expect(emojis(waha)).not.toContain(DONE_REACTION);
+      await drain(queues);
+
+      const [thinking, vehicle, done] = emojis(waha);
+      expect(thinking).toBe(THINKING_REACTION);
+      expect(VEHICLE_REACTIONS).toContain(vehicle);
+      expect(done).toBe(DONE_REACTION);
+      expect(emojis(waha)).toHaveLength(3);
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -424,7 +437,7 @@ describe("WhatsApp webhook", () => {
       const waha = fakeWaha({ failReaction: true });
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const { res, queues } = await run(waha, { subscribers: await optedIn() }, 1500);
-      await Promise.all(queues);
+      await drain(queues);
 
       expect(res.status).toBe(200);
       expect(res.body.sent).toBe(true);
@@ -443,11 +456,13 @@ describe("WhatsApp webhook", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.sent).toBe(true);
-      expect(emojis(waha)).toEqual([THINKING_REACTION]);
+      expect(emojis(waha)[0]).toBe(THINKING_REACTION);
+      expect(emojis(waha)).not.toContain(DONE_REACTION);
 
-      await vi.advanceTimersByTimeAsync(REACTION_TIMEOUT_MS * 2);
-      await Promise.all(queues);
-      expect(emojis(waha)).toEqual([THINKING_REACTION, DONE_REACTION]);
+      await drain(queues);
+      const [thinking, vehicle, done] = emojis(waha);
+      expect([thinking, done]).toEqual([THINKING_REACTION, DONE_REACTION]);
+      expect(VEHICLE_REACTIONS).toContain(vehicle);
       expect(vi.getTimerCount()).toBe(0);
       warn.mockRestore();
     });
@@ -455,7 +470,7 @@ describe("WhatsApp webhook", () => {
     it("does not react to a passenger who has not opted in", async () => {
       const waha = fakeWaha();
       const { res, queues } = await run(waha, { subscribers: createMemorySubscriberStore() }, 1500);
-      await Promise.all(queues);
+      await drain(queues);
       await vi.advanceTimersByTimeAsync(5000);
 
       expect(res.body.sent).toBe(true);
