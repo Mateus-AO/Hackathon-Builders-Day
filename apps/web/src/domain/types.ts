@@ -124,10 +124,18 @@ export type ChatRequest = {
  * - `need_origin` / `need_destination`: pedir o que falta (na web, `need_origin` mostra o botão de GPS).
  * - `not_found`: um lugar citado não foi reconhecido.
  * - `routes`: pedido completo; `routes` traz as rotas (pode vir vazio se não há caminho).
+ * - `arrivals`: resposta a "quando chega a linha X no ponto Y", com a previsão do modelo em `message`.
  * - `unavailable`: o roteamento falhou agora; tentar de novo.
  * - `saved_routine`: reservado para a issue de rotinas; ainda não é emitido.
  */
-export type ChatStatus = "need_origin" | "need_destination" | "not_found" | "routes" | "unavailable" | "saved_routine";
+export type ChatStatus =
+  | "need_origin"
+  | "need_destination"
+  | "not_found"
+  | "routes"
+  | "arrivals"
+  | "unavailable"
+  | "saved_routine";
 
 /** Quem escreveu a resposta: a ponte para o CLI, o AI Gateway ou o modo demo, sem modelo. */
 export type AgentSource = "bridge" | "gateway" | "demo";

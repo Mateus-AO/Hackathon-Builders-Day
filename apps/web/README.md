@@ -104,7 +104,14 @@ POST /api/chat
   "sources": { "agent": "gateway", "signals": "stub" } }
 ```
 
-`status` diz o que a tela faz: `need_origin` (mostre o botão de GPS), `need_destination`, `not_found`, `routes`, `unavailable` (tente de novo). `message` é texto puro. Erros: 400 (fora do formato), 413 (texto acima de 500 caracteres ou body acima de 4 KB), 429 (mais de 10 mensagens por minuto por IP ou por `userId`).
+`status` diz o que a tela faz: `need_origin` (mostre o botão de GPS), `need_destination`, `not_found`, `routes`, `arrivals`, `unavailable` (tente de novo). `message` é texto puro.
+
+## Previsão de chegada
+
+`src/lib/arrivals/data/arrivals-snapshot.json` guarda as previsões do modelo do Theo (`apps/model`) por parada e linha, em segundos depois de sábado 03/01 às 11h10. O deploy não tem GPS ao vivo, então toda resposta que usa o snapshot diz `Simulado`. Para regenerar, rode `scripts/build-arrivals-snapshot.py` com o `pedidos-de-previsao.csv` oficial e `apps/model/previsoes-caso-principal.csv`.
+
+- Chat: "quando chega o 006 no ponto Joaquim Murtinho?" ou "quando passa ônibus aqui?" com localização responde `status: "arrivals"` sem chamar o agente.
+- Roteamento: a espera em cada embarque é a próxima chegada prevista depois do instante em que o passageiro chega à parada. Sem previsão, vale meia frequência do GTFS, sem o teto antigo de 8 min. A rota mostra `Próximo <linha> passa em N min` nos `reasons`. Erros: 400 (fora do formato), 413 (texto acima de 500 caracteres ou body acima de 4 KB), 429 (mais de 10 mensagens por minuto por IP ou por `userId`).
 
 A conversa em andamento fica no Upstash (`KV_REST_API_URL`/`KV_REST_API_TOKEN`) por 30 min. Sem Redis, fica na memória da instância, e o chat segue sem memória quando o Redis falha.
 

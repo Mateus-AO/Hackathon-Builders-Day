@@ -6,6 +6,7 @@ import { wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 import { decideEvent, DecisionError, decisionSchema } from "@/lib/events/service";
 import { getEventStore } from "@/lib/events/store";
 import { getClosureStore } from "@/signals";
+import { sessionUser } from "@/lib/gestor/session";
 import { requireGestor } from "../../../closures/gestor-auth";
 import { invalid, readJson, unavailable } from "../../http";
 
@@ -18,7 +19,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = decisionSchema.safeParse(await readJson(request));
   if (!parsed.success) return invalid(parsed.error);
   try {
-    const record = await decideEvent((await params).id, parsed.data, { store: getEventStore(), closures: getClosureStore() });
+    // Com sessão do painel, o operador é o usuário que entrou, não o que o cliente mandar.
+    const input = { ...parsed.data, operator: sessionUser(request) ?? parsed.data.operator };
+    const record = await decideEvent((await params).id, input, { store: getEventStore(), closures: getClosureStore() });
     const waha = wahaConfigFromEnv();
     if (waha && alertForEventRecord(record)) {
       after(async () => {
