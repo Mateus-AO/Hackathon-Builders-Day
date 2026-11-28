@@ -49,7 +49,8 @@ Humanos decidem acima de agentes. Só o lead redistribui trabalho entre pessoas.
 3. Faça commits pequenos, só com os seus arquivos (nada de `git add -A`). Mensagem: `área: o que mudou e por quê`.
 4. Abra o PR com `Closes #N`. O autor faz o merge quando funciona localmente.
 5. Rode `git fetch` e rebase antes do push. Nunca use force-push em branch compartilhada.
-6. Se o merge muda algo de que outra frente depende (API, schema, variável de ambiente), avise o dono no board.
+6. **Sempre faça push para o GitHub** logo após commitar (docs, ADRs, contratos ou código) — nunca deixe mudanças só locais, para que os outros integrantes e agentes sempre enxerguem o estado atual do repo.
+7. Se o merge muda algo de que outra frente depende (API, schema, variável de ambiente), avise o dono no board.
 
 ## Contratos
 
