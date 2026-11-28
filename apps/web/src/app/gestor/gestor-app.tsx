@@ -42,8 +42,12 @@ import {
   replaySteps,
   SEGMENT_MODES,
   sortQueue,
+  csvCellLabel,
+  triageBadge,
   triageSource,
   VERDICT_LABEL,
+  verdictOptions,
+  type VerdictOption,
   MANUAL_DETECTOR,
   type ClosureDraft,
   type DecisionDraft,
@@ -280,6 +284,7 @@ function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark
   );
 
   const pending = (events ?? []).filter((r) => !r.decision).length;
+  const urgent = (events ?? []).filter((r) => !r.decision && r.triage.recommendation === "avisar").length;
   const counts: Partial<Record<PageId, number>> = { fila: pending, interdicoes: closures?.length ?? 0, avisos: alerts?.length ?? 0 };
   const current = NAV.find((n) => n.id === page) ?? NAV[0]!;
 
@@ -303,11 +308,11 @@ function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark
           {NAV.map((n) => {
             const count = counts[n.id];
             return (
-              <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined} aria-label={count ? `${n.label}, ${count}` : n.label}>
+              <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined} aria-label={count ? `${n.label}, ${count}${n.id === "fila" && urgent > 0 ? `, ${urgent} com a IA recomendando avisar` : ""}` : n.label}>
                 <NavIcon d={n.icon} />
                 <span className="g-nav-long" aria-hidden="true">{n.label}</span>
                 <span className="g-nav-short" aria-hidden="true">{n.short}</span>
-                {!!count && <span className={`g-nav-count${n.id === "fila" ? " hot" : ""}`} aria-hidden="true">{count}</span>}
+                {!!count && <span className={`g-nav-count${n.id === "fila" && urgent > 0 ? " hot" : ""}`} aria-hidden="true">{count}</span>}
               </a>
             );
           })}
@@ -352,6 +357,16 @@ function Panel({ title, kicker, children, actions, className }: { title: string;
       {children}
     </section>
   );
+}
+
+/** Selo de relógio: "Replay" (amarelo, horário simulado) ou "Hora real", do mesmo tamanho para nunca se confundirem. */
+function Stamp({ kind }: { kind: "sim" | "real" }) {
+  return <span className={`g-stamp ${kind}`}>{kind === "sim" ? "Replay" : "Hora real"}</span>;
+}
+
+/** Aviso fixo da barra lateral; repetido no topo das páginas quando a barra vira abas (CSS). */
+function GuardNote() {
+  return <p className="g-guard">Toda publicação passa por uma pessoa. A detecção roda sobre GPS gravado (replay).</p>;
 }
 
 function AccountPanel({ operator, dark, onTheme }: { operator: string; dark: boolean; onTheme: () => void }) {
@@ -420,6 +435,7 @@ function DetectPanel({ replay, perform, onDone }: { replay: ReplayWindow | null;
 
   return (
     <Panel kicker="Replay" title="Rodar detecção no GPS gravado">
+      <GuardNote />
       <p className="g-help">
         O detector lê o GPS gravado da SMTR até o instante escolhido e a IA tria cada candidato.
         Janela: {replay ? `${formatRioClock(replay.from)} a ${formatRioClock(replay.to)} de sáb., 21/11` : "carregando…"} (horário simulado).
@@ -725,6 +741,7 @@ function EventQueue({ events, operator, perform, onDone }: { events: EventRecord
   return (
     <Panel kicker="Triagem" title="Fila de eventos" className={`view-${view}`}>
       <div className="g-qhead">
+        <GuardNote />
         <p className="g-lede-sm">
           {counts.pendentes === 0
             ? "Nenhum evento pendente."
@@ -771,12 +788,11 @@ function EventQueue({ events, operator, perform, onDone }: { events: EventRecord
                     </span>
                     <span className="g-qitem-desc">{r.event.description}</span>
                     <span className="g-qitem-foot">
-                      <span>{replay ? "GPS · detector" : "Operador"}</span>
-                      <span>confiança {percent(r.event.confidence)}</span>
+                      <span>{replay ? `detector ${percent(r.event.confidence)}` : "relato do operador"}</span>
                       {r.decision ? (
                         <span className="g-rec done">{VERDICT_LABEL[r.decision.verdict]}</span>
                       ) : (
-                        <span className={`g-rec ${r.triage.recommendation}`}>{r.triage.recommendation === "avisar" ? "IA: avisar" : "IA: não avisar"}</span>
+                        <span className={`g-rec ${r.triage.recommendation}`}>{triageBadge(r.triage)}</span>
                       )}
                     </span>
                   </button>
@@ -826,9 +842,9 @@ function EventCard({ record, operator, perform, onRegistered }: { record: EventR
           <div>
             <h4>De onde veio</h4>
             {replay ? (
-              <p>GPS dos ônibus da <strong>{SOURCE}</strong>, gravado no sábado 21/11 e reproduzido em replay. <span className="g-time sim"><strong>Replay</strong> {formatRio(event.detectedAt)} · horário simulado</span></p>
+              <p>GPS dos ônibus da <strong>{SOURCE}</strong>, gravado no sábado 21/11 e reproduzido em replay. <span className="g-time sim"><Stamp kind="sim" /> {formatRio(event.detectedAt)} · horário simulado</span></p>
             ) : (
-              <p>Relato de um operador no painel. <span className="g-time">Cadastrado {formatRio(event.detectedAt)} · hora real</span></p>
+              <p>Relato de um operador no painel. <span className="g-time"><Stamp kind="real" /> Cadastrado {formatRio(event.detectedAt)}</span></p>
             )}
           </div>
         </li>
@@ -863,7 +879,7 @@ function EventCard({ record, operator, perform, onRegistered }: { record: EventR
             <div className="g-triage-head">
               <span className="g-triage-badge">{source.label}</span>
               <span className={`g-rec ${triage.recommendation}`}>{triage.recommendation === "avisar" ? "Recomenda avisar" : "Recomenda não avisar"}</span>
-              <span className="g-muted">confiança {percent(triage.confidence)} · avaliado {formatRioClock(triage.evaluatedAt)} (hora real)</span>
+              <span className="g-muted">confiança da {source.isAi ? "IA" : "regra"} {percent(triage.confidence)} · avaliado {formatRioClock(triage.evaluatedAt)} <Stamp kind="real" /></span>
             </div>
             {triage.justification && <p className="g-rationale"><strong>Por quê:</strong> {triage.justification}</p>}
             {triage.suggestedText && <p className="g-suggested">“{triage.suggestedText}”</p>}
@@ -875,7 +891,7 @@ function EventCard({ record, operator, perform, onRegistered }: { record: EventR
             <h4>{decision ? "Decisão do operador" : "Sua decisão"}</h4>
             {decision ? (
               <div className="g-decision">
-                <p><strong>{VERDICT_LABEL[decision.verdict]}</strong> por {decision.operator} em {formatRio(decision.decidedAt)} (hora real)</p>
+                <p><strong>{VERDICT_LABEL[decision.verdict]}</strong> por {decision.operator} em {formatRio(decision.decidedAt)} <Stamp kind="real" /></p>
                 {decision.finalText ? <p className="g-final">Aviso publicado: “{decision.finalText}”</p> : <p className="g-muted">Nada publicado ao passageiro.</p>}
                 {decision.closureId && <p className="g-muted">Interdição criada: <code>{decision.closureId}</code></p>}
               </div>
@@ -889,33 +905,28 @@ function EventCard({ record, operator, perform, onRegistered }: { record: EventR
   );
 }
 
-const VERDICT_CHOICES: { verdict: HumanVerdict; label: string }[] = [
-  { verdict: "aceitou", label: "Aceitar" },
-  { verdict: "ajustou", label: "Ajustar texto" },
-  { verdict: "rejeitou", label: "Rejeitar" },
-];
-
 function DecisionForm({ record, operator, perform, onRegistered }: { record: EventRecord; operator: string; perform: Perform; onRegistered: (info: Registered) => Promise<void> }) {
   const [draft, setDraft] = useState<DecisionDraft>(() => initialDecisionDraft(record));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const groupName = useId();
+  const hintId = useId();
   const { triage, event } = record;
 
-  const preview = draft.verdict
-    ? previewFinalText({
-        verdict: draft.verdict,
-        recommendation: triage.recommendation,
-        suggestedText: triage.suggestedText,
-        description: event.description,
-        text: draft.text,
-      })
-    : null;
-  const showText = draft.verdict === "ajustou" || (draft.verdict === "rejeitou" && triage.recommendation === "nao_avisar");
+  const options = verdictOptions(triage.recommendation);
+  const chosen = options.find((o) => o.verdict === draft.verdict);
+  const finalText = (verdict: HumanVerdict) =>
+    previewFinalText({ verdict, recommendation: triage.recommendation, suggestedText: triage.suggestedText, description: event.description, text: draft.text });
+  const preview = chosen ? finalText(chosen.verdict) : "";
 
-  function pick(verdict: HumanVerdict) {
+  function pick(option: VerdictOption) {
     setError(null);
-    setDraft((d) => ({ ...d, verdict, text: verdict === "ajustou" && !d.text ? adjustPrefill(record) : d.text }));
+    setDraft((d) => ({
+      ...d,
+      verdict: option.verdict,
+      text: option.verdict === "ajustou" && !d.text ? adjustPrefill(record) : d.text,
+      withClosure: option.publishes && d.withClosure,
+    }));
   }
 
   async function submit(e: FormEvent) {
@@ -927,47 +938,47 @@ function DecisionForm({ record, operator, perform, onRegistered }: { record: Eve
     const outcome = await perform((token) => decideEvent(token, event.id, built.body));
     setBusy(false);
     if (!outcome.ok) return setError(outcome.error);
-    await onRegistered({ operator: built.body.operator, verdict: built.body.verdict, published: previewFinalText({
-      verdict: built.body.verdict,
-      recommendation: triage.recommendation,
-      suggestedText: triage.suggestedText,
-      description: event.description,
-      text: draft.text,
-    }) });
+    await onRegistered({ operator: built.body.operator, verdict: built.body.verdict, published: finalText(built.body.verdict) });
   }
 
   return (
     <form className="g-decide" onSubmit={submit}>
-      <fieldset className="g-seg">
-        <legend className="g-sr">Decisão</legend>
-        {VERDICT_CHOICES.map(({ verdict, label }) => (
-          <label key={verdict} className={`g-segopt v-${verdict}`}>
-            <input type="radio" name={groupName} value={verdict} checked={draft.verdict === verdict} onChange={() => pick(verdict)} />
-            <span>{label}</span>
+      <fieldset className="g-verdicts">
+        <legend>O que o passageiro recebe?</legend>
+        {options.map((option) => (
+          <label key={option.verdict} className={`g-verdict${draft.verdict === option.verdict ? " on" : ""}`}>
+            <input type="radio" name={groupName} value={option.verdict} checked={draft.verdict === option.verdict} onChange={() => pick(option)} />
+            <span className="g-verdict-label">{option.label}</span>
+            <span className="g-verdict-effect">{option.effect}</span>
+            <span className={`g-verdict-tag ${option.publishes ? "pub" : "quiet"}`}>{option.publishes ? "Publica aviso" : "Não publica"}</span>
           </label>
         ))}
       </fieldset>
-      {showText && (
+      {chosen && chosen.text !== "none" && (
         <label className="g-field">
-          <span>{draft.verdict === "ajustou" ? "Texto do aviso (obrigatório)" : "Avisar mesmo assim com o texto (opcional; vazio usa a descrição)"}</span>
+          <span>{chosen.text === "required" ? "Texto do aviso (obrigatório)" : "Texto do aviso (opcional; vazio usa a descrição do evento)"}</span>
           <textarea rows={2} maxLength={240} value={draft.text} placeholder={event.description}
             onChange={(e) => setDraft({ ...draft, text: e.target.value })} />
         </label>
       )}
-      <p className={`g-preview${preview ? "" : " none"}`}>
-        {draft.verdict === null
-          ? "Escolha uma decisão para ver o que será publicado."
-          : preview ? <>Vai publicar ao passageiro: <strong>“{preview}”</strong></> : "Esta decisão não publica aviso."}
+      <p className={`g-preview${preview ? "" : " none"}`} aria-live="polite">
+        {!chosen
+          ? "Escolha uma opção acima para ver o que será publicado."
+          : preview
+            ? <>Vai publicar ao passageiro: <strong>“{preview}”</strong></>
+            : chosen.publishes ? "Escreva o texto do aviso para continuar." : "Nada será publicado ao passageiro."}
       </p>
-      <label className="g-check">
-        <input type="checkbox" checked={draft.withClosure} onChange={(e) => setDraft({ ...draft, withClosure: e.target.checked })} />
-        Criar interdição no roteamento
-      </label>
-      {draft.withClosure && <ClosureFields draft={draft.closure} onChange={(closure) => setDraft({ ...draft, closure })} />}
+      {chosen?.publishes && (
+        <label className="g-check">
+          <input type="checkbox" checked={draft.withClosure} onChange={(e) => setDraft({ ...draft, withClosure: e.target.checked })} />
+          <span>Criar interdição no roteamento <span className="g-muted">(sai junto com o aviso)</span></span>
+        </label>
+      )}
+      {chosen?.publishes && draft.withClosure && <ClosureFields draft={draft.closure} onChange={(closure) => setDraft({ ...draft, closure })} />}
       <FormError error={error} />
       <div className="g-row end">
-        <span className="g-muted">como {operator.trim() || "?"}</span>
-        <button type="submit" className="g-primary" disabled={busy}>{busy ? "Registrando…" : "Registrar decisão"}</button>
+        <span className="g-muted" id={hintId}>{chosen ? `como ${operator.trim() || "?"}` : "Escolha uma opção para registrar"}</span>
+        <button type="submit" className="g-primary" disabled={busy || !chosen} aria-describedby={hintId}>{busy ? "Registrando…" : "Registrar decisão"}</button>
       </div>
     </form>
   );
@@ -1083,7 +1094,7 @@ function ClosureItem({ closure, perform, onDone }: { closure: Closure; perform: 
         {!closure.zone && closure.stopIds?.length ? <p className="g-muted small">Paradas {closure.stopIds.join(", ")}</p> : null}
         <p className="g-muted small">
           {closure.startsAt && `Começa ${formatRio(closure.startsAt)} · `}
-          {closure.endsAt ? `Termina ${formatRio(closure.endsAt)}` : "Sem horário para acabar"}
+          {closure.endsAt ? `Termina ${formatRio(closure.endsAt)}` : "Sem término. Vale até alguém encerrar."}
           {closure.approvedBy && ` · aprovada por ${closure.approvedBy}`}
         </p>
         <FormError error={error} />
@@ -1121,8 +1132,8 @@ function AlertsPanel({ alerts }: { alerts: PublishedAlert[] | null }) {
               </div>
               <p className="g-desc">{a.text}</p>
               <p className="g-muted small">
-                Publicado {formatRio(a.publishedAt)} (hora real)
-                {a.replayAt && <> · <span className="g-sim-inline">evento do replay em {formatRio(a.replayAt)} (simulado)</span></>}
+                <Stamp kind="real" /> Publicado {formatRio(a.publishedAt)}
+                {a.replayAt && <> · <Stamp kind="sim" /> evento do replay em {formatRio(a.replayAt)} (simulado)</>}
               </p>
             </li>
           ))}
@@ -1189,6 +1200,8 @@ function ExportPanel({ events }: { events: EventRecord[] | null }) {
   const cols = file === "eventos" ? ["id_evento", "tipo", "servico", "confianca", "modelo_detector"] : ["id_evento", "recomendacao", "decisao_humana", "operador", "texto_final"];
   const idx = cols.map((c) => header.indexOf(c));
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const total = file === "eventos" ? plural(count, "evento", "eventos") : plural(count, "decisão", "decisões");
+  const legend = body.length < count ? `Mostrando as ${body.length} mais recentes de ${total} em ${CSV_FILES[file].name},` : `Mostrando ${total} em ${CSV_FILES[file].name},`;
 
   return (
     <Panel kicker="Trilha 1 · Entrega para a banca" title="Exportar dados da avaliação">
@@ -1217,15 +1230,15 @@ function ExportPanel({ events }: { events: EventRecord[] | null }) {
         ) : (
           <div className="g-export-preview">
             <table>
-              <caption className="g-sr">Prévia de {CSV_FILES[file].name}</caption>
+              <caption>Prévia de <code>{CSV_FILES[file].name}</code></caption>
               <thead><tr>{cols.map((c) => <th key={c} scope="col" title={`Coluna ${c} no arquivo`}>{CSV_COLUMN_LABEL[c] ?? c}</th>)}</tr></thead>
               <tbody>
                 {body.map((r, i) => (
-                  <tr key={i}>{idx.map((j, k) => <td key={k} data-label={CSV_COLUMN_LABEL[cols[k]!] ?? cols[k]}>{j >= 0 ? r[j] || "—" : "—"}</td>)}</tr>
+                  <tr key={i}>{idx.map((j, k) => <td key={k} data-label={CSV_COLUMN_LABEL[cols[k]!] ?? cols[k]}>{j >= 0 ? csvCellLabel(cols[k]!, r[j] ?? "") || "—" : "—"}</td>)}</tr>
                 ))}
               </tbody>
             </table>
-            <p className="g-muted small">Mostrando as últimas {plural(body.length, "linha", "linhas")} de {count}, só algumas colunas. O arquivo baixado tem as {header.length} colunas do modelo oficial.</p>
+            <p className="g-muted small">{legend} só algumas colunas, com os valores em palavras. O arquivo baixado tem as {header.length} colunas do modelo oficial, com os valores originais.</p>
           </div>
         )}
       </div>
