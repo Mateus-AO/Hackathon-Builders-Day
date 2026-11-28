@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { readSessionValue, SESSION_COOKIE } from "@/lib/gestor/session";
 import { getReplay, REPLAY_LINES } from "@/lib/events/replay";
 import { GestorApp, type PlaceOption } from "./gestor-app";
-import { RIO_PRESETS } from "./format";
+import { cleanStopName, RIO_PRESETS } from "./format";
 import "./gestor.css";
 
 export const metadata: Metadata = {
@@ -19,7 +19,7 @@ function places(): PlaceOption[] {
   for (const line of REPLAY_LINES) {
     for (const shape of Object.values(getReplay(line)?.shapes ?? {})) {
       for (const [, rawName, lat, lng] of shape.stops) {
-        const name = String(rawName).replace(/^Ponto Final:\s*/, "").split(" :: ")[0]?.trim() ?? "";
+        const name = cleanStopName(String(rawName));
         const key = `${name}|${line}`;
         if (!name || seen.has(key)) continue;
         seen.add(key);
