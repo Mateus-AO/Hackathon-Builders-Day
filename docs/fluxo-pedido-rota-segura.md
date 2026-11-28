@@ -13,6 +13,8 @@ Cada etapa abaixo aponta para o código e para os termos do [GLOSSARY.md](../GLO
 
 ![Arquitetura atual](img/arquitetura-atual.png)
 
+> **Nota:** a imagem mostra chegadas previstas no painel do gestor. Hoje o painel (`apps/web/src/app/gestor`) não mostra chegadas previstas; as previsões entram só no roteamento, via `TransitSignalProvider`.
+
 | Camada | O que faz | Dono | Onde fica |
 |---|---|---|---|
 | **1. Passageiro** | Web app e WhatsApp (WAHA). Recebe pedidos como "Quero ir da Tijuca pro Centro". | Ryan (web), Mateus (WAHA) | `apps/web/src/app/(koe)`, `apps/web/src/app/koe`, `apps/web/src/lib/channels/whatsapp` |
@@ -133,11 +135,6 @@ A resposta volta por onde o pedido chegou:
 Quando uma interdição grave ou um evento aprovado pelo operador afeta uma linha, o sistema avisa quem usa essa linha pela web e pelo WhatsApp (WAHA). No glossário, isso é um **Proactive Alert**. No [ADR 0003](adr/0003-waha-whatsapp-channel.md), esse envio pelo WhatsApp é prioridade P1, depois do fluxo de pedido e resposta.
 
 A seta tracejada no diagrama sai dos dados. No produto, um alerta só sai depois da **triagem do operador** no modo Gestor Público: o evento é detectado ou registrado (`eventos.csv`), a IA classifica e o operador aprova, edita ou rejeita (`decisoes.csv`). O evento aprovado também passa a bloquear o trecho no roteamento.
-
-## Notas sobre os diagramas
-
-- O painel do gestor (`apps/web/src/app/gestor`) registra eventos e interdições e aprova alertas. Ele ainda não mostra as chegadas previstas, embora a arquitetura atual diga que mostra.
-- O [ADR 0003](adr/0003-waha-whatsapp-channel.md) ainda lista a transcrição de áudio como adiada, mas ela já está no webhook do WhatsApp.
 
 ## Quem faz o quê
 
