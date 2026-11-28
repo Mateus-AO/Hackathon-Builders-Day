@@ -4,12 +4,15 @@ import {
   buildClosureBody,
   buildDecisionBody,
   buildManualEventBody,
+  cleanStopName,
   csvCellLabel,
+  eventLabel,
   evidenceToRio,
   formatRioClock,
   initialDecisionDraft,
   localInputToRioIso,
   nearestPlace,
+  parseClosureReason,
   previewFinalText,
   replaySteps,
   sortQueue,
@@ -309,5 +312,48 @@ describe("csvCellLabel traduz a prévia sem mexer no arquivo", () => {
     expect(csvCellLabel("texto_final", "")).toBe("Nada publicado");
     expect(csvCellLabel("tipo", "outro")).toBe("outro");
     expect(csvCellLabel("confianca", "")).toBe("");
+  });
+});
+
+describe("cleanStopName tira o jargão do GTFS", () => {
+  it("tira o prefixo do corredor BRS e os rótulos de ponto", () => {
+    expect(cleanStopName("BRS 1,2,3,I: Duvivier")).toBe("Duvivier");
+    expect(cleanStopName("BRS 3,I: Apollo Onze")).toBe("Apollo Onze");
+    expect(cleanStopName("Ponto Regulador: Rio das Pedras :: Jardim Clarice")).toBe("Rio das Pedras");
+  });
+  it("tira o complemento depois de :: e mantém o resto do nome", () => {
+    expect(cleanStopName("Estação Penha :: Norte")).toBe("Estação Penha");
+    expect(cleanStopName("Almirante Mariath (Portão 24) :: Linhas Municipais")).toBe("Almirante Mariath (Portão 24)");
+    expect(cleanStopName("Fiocruz")).toBe("Fiocruz");
+  });
+  it("limpa o nome do ponto dentro de uma frase", () => {
+    expect(cleanStopName("14 min sem ônibus da linha 483 no ponto BRS 1,2,3,I: Duvivier, sentido General Osório. A mediana é 5 min."))
+      .toBe("14 min sem ônibus da linha 483 no ponto Duvivier, sentido General Osório. A mediana é 5 min.");
+  });
+});
+
+describe("parseClosureReason separa o selo do replay do texto", () => {
+  it("transforma o prefixo [Replay AAAA-MM-DD] numa data legível e devolve só o texto", () => {
+    expect(parseClosureReason("[Replay 2026-11-21] Linha 483 com maior espera")).toEqual({ replayDate: "sáb., 21/11/2026", text: "Linha 483 com maior espera" });
+  });
+  it("deixa o motivo de uma interdição manual como veio", () => {
+    expect(parseClosureReason("Show na Praia de Copacabana")).toEqual({ text: "Show na Praia de Copacabana" });
+  });
+  it("só reconhece o prefixo no começo do texto", () => {
+    expect(parseClosureReason("Obra [Replay 2026-11-21] na rua")).toEqual({ text: "Obra [Replay 2026-11-21] na rua" });
+  });
+});
+
+describe("eventLabel e a prévia do CSV sem ids", () => {
+  it("descreve o evento por tipo e linha, sem o parêntese do tipo", () => {
+    expect(eventLabel({ kind: "buraco", line: "483" })).toBe("Buraco na operação · Linha 483");
+    expect(eventLabel({ kind: "interdicao" })).toBe("Interdição");
+  });
+  it("mostra o instante do evento com o tipo de relógio", () => {
+    expect(csvCellLabel("detectado_em", "2026-11-21T14:10:00Z", { modelo_detector: "regras-gps-v1" })).toBe("sáb., 21/11, 11:10 · simulado");
+    expect(csvCellLabel("detectado_em", "2026-11-28T20:57:00Z", { modelo_detector: "manual" })).toBe("sáb., 28/11, 17:57 · hora real");
+  });
+  it("limpa o nome do ponto no aviso publicado", () => {
+    expect(csvCellLabel("texto_final", "Linha 483 no ponto BRS 1,3,I: Bolívar")).toBe("Linha 483 no ponto Bolívar");
   });
 });

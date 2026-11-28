@@ -159,15 +159,42 @@ export function verdictOptions(recommendation: TriageRecommendation): VerdictOpt
   ];
 }
 
-/** Valor de uma célula do CSV em palavras (a prévia traduz; o arquivo baixado fica como está). */
-export function csvCellLabel(column: string, value: string): string {
+/** Nome do ponto sem o jargão do GTFS: "BRS 1,2,3,I: Duvivier" → "Duvivier", "Estação Penha :: Norte" → "Estação Penha". Aceita também um trecho de texto. */
+export function cleanStopName(raw: string): string {
+  return raw
+    .replace(/\b(?:Ponto Final|Ponto Regulador|BRS [0-9A-Za-z,]+):\s*/g, "")
+    .replace(/\s+::\s+[^,.;]+/g, "")
+    .trim();
+}
+
+const replayDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: RIO_TZ, weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+
+/**
+ * O servidor prefixa o motivo da interdição vinda do replay com `[Replay AAAA-MM-DD] `.
+ * Separa o prefixo (data legível, "sáb., 21/11/2026") do texto que o passageiro lê.
+ */
+export function parseClosureReason(reason: string): { replayDate?: string; text: string } {
+  const match = /^\[Replay (\d{4}-\d{2}-\d{2})\]\s*/.exec(reason);
+  if (!match) return { text: reason };
+  const ms = Date.parse(`${match[1]}T12:00:00-03:00`);
+  return { ...(!Number.isNaN(ms) && { replayDate: replayDateFormat.format(ms) }), text: reason.slice(match[0].length) };
+}
+
+/** "Comboio · Linha 483": o evento em palavras, no lugar do id, para tabelas e listas. */
+export function eventLabel(event: Pick<TransitEvent, "kind" | "line">): string {
+  return `${KIND_LABEL[event.kind].replace(/\s*\(.*\)$/, "")}${event.line ? ` · Linha ${event.line}` : ""}`;
+}
+
+/** Valor de uma célula do CSV em palavras (a prévia traduz; o arquivo baixado fica como está). `row` traz as outras células da mesma linha. */
+export function csvCellLabel(column: string, value: string, row: Record<string, string> = {}): string {
   switch (column) {
     case "tipo": return KIND_LABEL[value as EventKind] ?? value;
     case "confianca": return value !== "" && Number.isFinite(Number(value)) ? percent(Number(value)) : value;
     case "recomendacao": return RECOMMENDATION_LABEL[value as TriageRecommendation] ?? value;
     case "decisao_humana": return VERDICT_LABEL[value as HumanVerdict] ?? value;
     case "modelo_detector": return value === MANUAL_DETECTOR ? "Manual" : value;
-    case "texto_final": return value || "Nada publicado";
+    case "texto_final": return value ? cleanStopName(value) : "Nada publicado";
+    case "detectado_em": return value && !Number.isNaN(Date.parse(value)) ? `${formatRio(value)} · ${row.modelo_detector === MANUAL_DETECTOR ? "hora real" : "simulado"}` : value;
     default: return value;
   }
 }
@@ -229,6 +256,7 @@ export const mapUrl = ({ lat, lng }: LatLng) => `https://www.openstreetmap.org/?
 /** Cabeçalhos dos CSVs da Trilha 1 em português legível (o arquivo baixado mantém os nomes originais). */
 export const CSV_COLUMN_LABEL: Record<string, string> = {
   id_evento: "Evento",
+  detectado_em: "Detectado em",
   tipo: "Tipo",
   servico: "Linha",
   confianca: "Confiança",
