@@ -2,6 +2,10 @@
 
 **Demo:** _a definir até 10h30._ Formato: "Quando [usuário] fornece [entrada], o sistema [ação] e o usuário consegue [resultado observável]." Essa frase decide o que entra e o que fica de fora.
 
+**Trilha:** Trilha 1 — Prefeitura do Rio (Monitor Inteligente da Mobilidade).
+
+**Contexto e dados do Builders Day:** repositório oficial do evento em [jucmaluco/builders-day-rio](https://github.com/jucmaluco/builders-day-rio), com os dados, GTFS e scripts da trilha em [`mobilidade/`](https://github.com/jucmaluco/builders-day-rio/tree/main/mobilidade). Resumo local das regras, trilha e datasets em [docs/hackathon-info/README.md](docs/hackathon-info/README.md).
+
 ## Time e donos
 
 | Pessoa | Login | Frente | Pastas |
