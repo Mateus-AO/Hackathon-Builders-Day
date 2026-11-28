@@ -16,6 +16,7 @@ const LANDMARKS: readonly { names: readonly string[]; location: LatLng }[] = [
   { names: ["Cidade Nova"], location: { lat: -22.9105, lng: -43.2045 } },
   { names: ["Sambódromo"], location: { lat: -22.9116, lng: -43.1966 } },
   { names: ["Rodoviária Novo Rio", "Rodoviária"], location: { lat: -22.899, lng: -43.2093 } },
+  { names: ["Terminal Gentileza", "Gentileza", "Terminal Intermodal Gentileza", "TIG"], location: { lat: -22.8987, lng: -43.2116 } },
   { names: ["Aeroporto Santos Dumont", "Santos Dumont"], location: { lat: -22.9105, lng: -43.1631 } },
   { names: ["Aeroporto do Galeão", "Galeão", "Aeroporto Internacional"], location: { lat: -22.809, lng: -43.2506 } },
   { names: ["Santa Teresa"], location: { lat: -22.9213, lng: -43.1876 } },
@@ -56,7 +57,7 @@ const LANDMARKS: readonly { names: readonly string[]; location: LatLng }[] = [
 ];
 
 /** Caixa do município do Rio, com folga pequena. Coordenada fora dela é descartada. */
-const RIO_BOUNDS = { south: -23.09, north: -22.74, west: -43.8, east: -43.09 };
+export const RIO_BOUNDS = { south: -23.09, north: -22.74, west: -43.8, east: -43.09 } as const;
 
 export function isInRio({ lat, lng }: LatLng): boolean {
   return lat >= RIO_BOUNDS.south && lat <= RIO_BOUNDS.north && lng >= RIO_BOUNDS.west && lng <= RIO_BOUNDS.east;
@@ -81,8 +82,15 @@ function placeIndex(): Map<string, Place> {
   if (index) return index;
   const built = new Map<string, Place>();
   for (const stop of getDefaultRioGraph().stops) {
-    const key = normalizePlaceName(stop.name.replace(/^[A-Z]+ ?\d*:\s*/, ""));
-    if (key.length >= 3 && !built.has(key)) built.set(key, { name: stop.name, location: stop.location });
+    const base = stop.name.replace(/\s*::.*$/, "").trim();
+    const displayName = base || stop.name;
+    const withoutCode = base.replace(/^[A-Z]+ ?\d*:\s*/, "");
+    const withoutMode = withoutCode.replace(/^(?:vlt|metr[oô])\s+/i, "");
+    const withoutTerminal = withoutMode.replace(/^terminal(?:\s+intermodal)?\s+/i, "");
+    for (const candidate of [withoutCode, withoutMode, withoutTerminal]) {
+      const key = normalizePlaceName(candidate);
+      if (key.length >= 3 && !built.has(key)) built.set(key, { name: displayName, location: stop.location });
+    }
   }
   for (const { names, location } of LANDMARKS) {
     for (const name of names) built.set(normalizePlaceName(name), { name: names[0]!, location });

@@ -19,6 +19,7 @@ function deps(overrides: Partial<ChatDeps> = {}): ChatDeps & { planned: RouteReq
   return {
     store: createMemoryChatStore(),
     links: demoOnly,
+    geocodePlace: async () => undefined,
     planRoutes: async (request) => {
       planned.push(request);
       return { routes: [fakeRoute("fastest"), fakeRoute("cheapest"), fakeRoute("safest")], signalSource: "stub", avoidedClosures: [] };
@@ -115,6 +116,116 @@ describe("handleChatMessage", () => {
     ];
     const response = await handleChatMessage(msg("da Tijuca pra Lapa"), deps({ links }));
     expect(response.message).not.toMatch(/[<>*]|http/);
+  });
+
+  it("resolves Gentileza locally and falls back to geocodePlace for Porto Carioca", async () => {
+    const geocodedQueries: string[] = [];
+    const d = deps({
+      geocodePlace: async (query) => {
+        geocodedQueries.push(query);
+        if (query.toLowerCase() === "porto carioca") {
+          return { name: "Porto Carioca", location: { lat: -22.8968, lng: -43.2007 } };
+        }
+        return undefined;
+      },
+    });
+    const response = await handleChatMessage(msg("quero ir do gentileza pro porto carioca"), d);
+    expect(response.status).toBe("routes");
+    expect(geocodedQueries).toEqual(["porto carioca"]);
+    expect(response.request?.origin.name).toBe("Terminal Gentileza");
+    expect(response.request?.destination).toEqual({
+      name: "Porto Carioca",
+      location: { lat: -22.8968, lng: -43.2007 },
+    });
+    expect(response.message).toContain("OpenStreetMap");
+  });
+
+  it("rejects geocoded places outside Rio and falls back cleanly", async () => {
+    const outOfRio = { name: "Longe", location: { lat: -23.55, lng: -46.63 } };
+    const noCoords = await handleChatMessage(
+      msg("quero ir da Tijuca pro Porto Carioca"),
+      deps({ geocodePlace: async () => outOfRio }),
+    );
+    expect(noCoords.status).toBe("not_found");
+
+    const modelLinks: ChainLink[] = [
+      {
+        provider: {
+          ...demoProvider,
+          name: "gateway",
+          extract: async () => ({
+            origin: { name: "Tijuca", lat: null, lng: null },
+            destination: { name: "Porto Carioca", lat: -22.8968, lng: -43.2007 },
+            preferences: [],
+          }),
+        },
+        timeoutMs: 1000,
+      },
+    ];
+    const withLlmFallback = await handleChatMessage(
+      msg("x"),
+      deps({ links: modelLinks, geocodePlace: async () => outOfRio }),
+    );
+    expect(withLlmFallback.status).toBe("routes");
+    expect(withLlmFallback.request?.destination).toEqual({
+      name: "Porto Carioca",
+      location: { lat: -22.8968, lng: -43.2007 },
+    });
+  });
+
+  it("falls back to LLM coordinates or not_found when geocodePlace returns undefined or rejects", async () => {
+    const modelLinks = (lat: number | null, lng: number | null): ChainLink[] => [
+      {
+        provider: {
+          ...demoProvider,
+          name: "gateway",
+          extract: async () => ({
+            origin: { name: "Tijuca", lat: null, lng: null },
+            destination: { name: "Lugar Novo", lat, lng },
+            preferences: [],
+          }),
+        },
+        timeoutMs: 1000,
+      },
+    ];
+
+    const logs: string[] = [];
+    const fromLlmAfterReject = await handleChatMessage(
+      msg("x"),
+      deps({
+        links: modelLinks(-22.91, -43.2),
+        geocodePlace: async () => {
+          throw new Error("nominatim down");
+        },
+        log: (line) => logs.push(line),
+      }),
+    );
+    expect(fromLlmAfterReject.status).toBe("routes");
+    expect(fromLlmAfterReject.request?.destination).toEqual({
+      name: "Lugar Novo",
+      location: { lat: -22.91, lng: -43.2 },
+    });
+    expect(logs.some((l) => l.includes("geocoding falhou"))).toBe(true);
+
+    const notFoundAfterReject = await handleChatMessage(
+      msg("x"),
+      deps({
+        links: modelLinks(null, null),
+        geocodePlace: async () => {
+          throw new Error("timeout");
+        },
+      }),
+    );
+    expect(notFoundAfterReject.status).toBe("not_found");
+
+    const notFoundAfterMiss = await handleChatMessage(
+      msg("x"),
+      deps({
+        links: modelLinks(null, null),
+        geocodePlace: async () => undefined,
+      }),
+    );
+    expect(notFoundAfterMiss.status).toBe("not_found");
   });
 });
 

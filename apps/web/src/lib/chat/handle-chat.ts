@@ -1,6 +1,7 @@
 import type { AgentSource, ChatRequest, ChatResponse, ChatStatus, Place, RouteRequest } from "@/domain/types";
 import { planRoutesDetailed, type RoutingResult } from "@/lib/routing";
 import { AgentChain, type ChainLink } from "./agent/chain";
+import { getDefaultGeocoder, type PlaceGeocoder } from "./geocode";
 import { isInRio, lookupPlace } from "./places";
 import { toPlainText, type Draft, type PlaceMention } from "./schema";
 import type { ChatStore } from "./store";
@@ -9,6 +10,7 @@ export type ChatDeps = {
   store: ChatStore;
   links: readonly ChainLink[];
   planRoutes?: (request: RouteRequest) => Promise<RoutingResult>;
+  geocodePlace?: PlaceGeocoder;
   now?: () => Date;
   log?: (line: string) => void;
   /** Origem dos sinais para respostas sem rota; nas com rota vale a do roteamento. */
@@ -20,15 +22,21 @@ function rioNow(now: Date): string {
   return new Date(now.getTime() - 3 * 3600_000).toISOString().replace(/\.\d{3}Z$/, "-03:00");
 }
 
-type Resolved = { place: Place } | { missing: string };
+type Resolved = { place: Place; viaGeocode?: boolean } | { missing: string };
 
 /**
- * Dicionário primeiro; a coordenada do modelo só entra se o nome não estiver
- * no dicionário e cair dentro do município do Rio.
+ * Dicionário local primeiro (0 ms); depois geocoding restrito ao Rio; por fim a
+ * coordenada sugerida pelo modelo, se cair dentro do município.
  */
-function resolve(mention: PlaceMention): Resolved {
+async function resolve(mention: PlaceMention, geocodePlace: PlaceGeocoder, log: (line: string) => void): Promise<Resolved> {
   const known = lookupPlace(mention.name);
   if (known) return { place: known };
+  try {
+    const geocoded = await geocodePlace(mention.name);
+    if (geocoded && isInRio(geocoded.location)) return { place: geocoded, viaGeocode: true };
+  } catch (error) {
+    log(`geocoding falhou (${error instanceof Error ? error.name : "erro"})`);
+  }
   if (mention.lat !== null && mention.lng !== null) {
     const location = { lat: mention.lat, lng: mention.lng };
     if (isInRio(location)) return { place: { name: mention.name, location } };
@@ -42,7 +50,14 @@ function resolve(mention: PlaceMention): Resolved {
  * vira conversa sem memória e falha do roteamento vira `unavailable`.
  */
 export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Promise<ChatResponse> {
-  const { store, links, planRoutes = (r) => planRoutesDetailed(r), now = () => new Date(), log = () => {} } = deps;
+  const {
+    store,
+    links,
+    planRoutes = (r) => planRoutesDetailed(r),
+    geocodePlace = getDefaultGeocoder(),
+    now = () => new Date(),
+    log = () => {},
+  } = deps;
   const reply = (status: ChatStatus, message: string, agent: AgentSource, extra: Partial<ChatResponse> = {}): ChatResponse => ({
     status,
     message: toPlainText(message),
@@ -62,14 +77,17 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
   const next: Draft = { origin: draft.origin, destination: draft.destination, preferences: draft.preferences };
   if (preferences.length) next.preferences = preferences;
   const missingNames: string[] = [];
+  let usedGeocode = false;
   for (const [slot, mention] of [
     ["origin", origin],
     ["destination", destination],
   ] as const) {
     if (!mention) continue;
-    const resolved = resolve(mention);
-    if ("place" in resolved) next[slot] = resolved.place;
-    else missingNames.push(resolved.missing);
+    const resolved = await resolve(mention, geocodePlace, log);
+    if ("place" in resolved) {
+      next[slot] = resolved.place;
+      if (resolved.viaGeocode) usedGeocode = true;
+    } else missingNames.push(resolved.missing);
   }
 
   if (missingNames.length) {
@@ -86,18 +104,20 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
     next.origin = { name: "Sua localização", location: input.location };
   }
 
+  const credit = usedGeocode ? "\nLocalização: OpenStreetMap." : "";
+
   if (!next.destination) {
     next.awaiting = "destination";
     await store.setDraft(key, next);
     const prefix = next.origin ? `Saindo de ${next.origin.name}. ` : "";
-    return reply("need_destination", `${prefix}Para onde você quer ir?`, agent);
+    return reply("need_destination", `${prefix}Para onde você quer ir?${credit}`, agent);
   }
   if (!next.origin) {
     next.awaiting = "origin";
     await store.setDraft(key, next);
     return reply(
       "need_origin",
-      `Indo para ${next.destination.name}. De onde você sai? Pode mandar um bairro, uma estação ou compartilhar sua localização.`,
+      `Indo para ${next.destination.name}. De onde você sai? Pode mandar um bairro, uma estação ou compartilhar sua localização.${credit}`,
       agent,
     );
   }
@@ -132,7 +152,7 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
 
   // Sempre diz o que entendeu, para o passageiro corrigir um lugar errado.
   const understood = `De ${next.origin.name ?? "origem"} para ${next.destination.name ?? "destino"}.`;
-  return reply("routes", `${understood}\n${explained.value}`, agent, {
+  return reply("routes", `${understood}\n${explained.value}${credit}`, agent, {
     request,
     routes: result.routes,
     avoidedClosures: result.avoidedClosures.map((c) => ({ segmentId: c.segmentId, location: c.location, reasons: c.reasons })),
