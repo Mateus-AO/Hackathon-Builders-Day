@@ -454,3 +454,59 @@ describe("Rio de Janeiro Prefeitura GTFS + Metrô + VLT graph integration", () =
     }
   });
 });
+
+describe("predicted arrivals in the boarding wait", () => {
+  const gtfs = {
+    stops: [
+      "stop_id,stop_name,stop_lat,stop_lon",
+      "A,Ponto A,-22.9100,-43.2000",
+      "B,Ponto B,-22.9100,-43.1700",
+    ].join("\n"),
+    routes: [
+      "route_id,agency_id,route_short_name,route_long_name,route_type",
+      "R_FAST,22002,111,Direto,700",
+      "R_SLOW,22002,222,Parador,700",
+    ].join("\n"),
+    trips: ["trip_id,route_id,service_id,direction_id", "T_FAST,R_FAST,S_REG,0", "T_SLOW,R_SLOW,S_REG,0"].join("\n"),
+    stopTimes: [
+      "trip_id,stop_sequence,stop_id,arrival_time,departure_time",
+      "T_FAST,0,A,10:00:00,10:00:00",
+      "T_FAST,1,B,10:06:00,10:06:00",
+      "T_SLOW,0,A,10:00:00,10:00:00",
+      "T_SLOW,1,B,10:20:00,10:20:00",
+    ].join("\n"),
+    frequencies: [
+      "trip_id,start_time,end_time,headway_secs",
+      "T_FAST,06:00:00,22:00:00,600",
+      "T_SLOW,06:00:00,22:00:00,600",
+    ].join("\n"),
+    fareAttributes: ["fare_id,price,currency_type", "F_BUS,5.00,BRL"].join("\n"),
+    fareRules: ["fare_id,route_id", "F_BUS,R_FAST", "F_BUS,R_SLOW"].join("\n"),
+  };
+  const graph = loadTransitGraph(buildDatasetFromGtfs(gtfs, "arrivals-test"));
+  const request = {
+    origin: { location: { lat: -22.91, lng: -43.2 }, name: "A" },
+    destination: { location: { lat: -22.91, lng: -43.17 }, name: "B" },
+    departAt: "2026-11-28T14:00:00-03:00",
+  };
+  const signalProvider = createStubTransitSignalProvider([]);
+  const lines = (route: { segments: RouteSegment[] }) =>
+    route.segments.flatMap((s) => (s.mode === "walk" ? [] : [s.line]));
+
+  it("prefers the slower bus that arrives in 10 min over the faster one that arrives in 1 h", async () => {
+    const arrivals = (stopId: string, line: string) =>
+      stopId === "A" ? ({ "111": [3600], "222": [600] } as Record<string, number[]>)[line] : undefined;
+    const { routes } = await planRoutesDetailed(request, { graph, signalProvider, arrivals });
+    const fastest = routes.find((r) => r.category === "fastest")!;
+    expect(lines(fastest)).toEqual(["222"]);
+    expect(fastest.durationSeconds).toBe(600 + 1200);
+    expect(fastest.reasons.join(" ")).toContain("Próximo 222 passa em 10 min");
+  });
+
+  it("falls back to half the GTFS headway when the model has no prediction", async () => {
+    const { routes } = await planRoutesDetailed(request, { graph, signalProvider, arrivals: () => undefined });
+    const fastest = routes.find((r) => r.category === "fastest")!;
+    expect(lines(fastest)).toEqual(["111"]);
+    expect(fastest.reasons.join(" ")).not.toContain("Próximo");
+  });
+});

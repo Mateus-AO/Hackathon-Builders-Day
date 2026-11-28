@@ -7,11 +7,11 @@ import type {
   TransitSignal,
   WalkSegment,
 } from "@/domain/types";
+import type { ArrivalLookup } from "@/lib/arrivals";
 import { distanceMeters, walkDurationSeconds } from "./geo";
 import type { GraphEdge, NearbyStop, TransitGraph, VehicleGraphEdge } from "./types";
 
 const MAX_TRANSIT_SPEED_MPS = 25; // Admissible A* upper bound (~90 km/h)
-const MAX_BOARDING_WAIT_SECONDS = 480; // Cap expected wait at 8 min
 const DIRECT_WALK_MAX_METERS = 1_600;
 const MIN_ACCESS_WALK_METERS = 15;
 const MAX_POPPED_STATES = 60_000;
@@ -29,6 +29,15 @@ export type SearchParams = {
   readonly penalizedEdgeIds?: ReadonlySet<string>;
   readonly maxAccessWalkMeters: number;
   readonly maxBoardings: number;
+  readonly arrivals: ArrivalLookup;
+};
+
+/** Espera num embarque: `model` veio da previsão de chegada, `schedule` é meio intervalo do GTFS. */
+export type BoardingWait = {
+  readonly line: string;
+  readonly stopName: string;
+  readonly seconds: number;
+  readonly source: "model" | "schedule";
 };
 
 export type EvaluatedCandidate = {
@@ -39,6 +48,7 @@ export type EvaluatedCandidate = {
   readonly boardings: number;
   readonly modes: readonly TransitMode[];
   readonly warnings: readonly string[];
+  readonly waits: readonly BoardingWait[];
 };
 
 class MinHeap<T> {
@@ -102,12 +112,27 @@ type SearchState = {
   readonly paidMetro: boolean;
   readonly paidVlt: boolean;
   readonly gCost: number;
+  /** Tempo real desde a partida (sem penalidades de perfil), para casar com a previsão de chegada. */
+  readonly elapsedSeconds: number;
   readonly prev: SearchState | undefined;
   readonly edge: GraphEdge | undefined;
 };
 
-function boardingWaitSeconds(edge: VehicleGraphEdge): number {
-  return Math.min(MAX_BOARDING_WAIT_SECONDS, Math.round(edge.headwaySeconds / 2));
+/**
+ * Espera até o próximo veículo da linha que chega à parada depois de `elapsedSeconds`.
+ * Sem previsão do modelo para esse instante, vale meio intervalo do GTFS, sem teto:
+ * ônibus que demora a passar tem de pesar no tempo total.
+ */
+export function boardingWait(
+  edge: VehicleGraphEdge,
+  elapsedSeconds: number,
+  arrivals: ArrivalLookup,
+): BoardingWait {
+  const base = { line: edge.line, stopName: edge.segment.from.name };
+  const next = arrivals(edge.segment.from.stopId, edge.line)?.find((s) => s >= elapsedSeconds);
+  return next === undefined
+    ? { ...base, seconds: Math.round(edge.headwaySeconds / 2), source: "schedule" }
+    : { ...base, seconds: Math.round(next - elapsedSeconds), source: "model" };
 }
 
 function incrementalFareCents(
@@ -206,6 +231,7 @@ export function evaluateCandidateSegments(
   segments: readonly RouteSegment[],
   signals: ReadonlyMap<string, TransitSignal>,
   graph: TransitGraph,
+  arrivals: ArrivalLookup,
 ): EvaluatedCandidate {
   let durationSeconds = 0;
   let totalDelaySeconds = 0;
@@ -220,10 +246,12 @@ export function evaluateCandidateSegments(
 
   const modesSet = new Set<TransitMode>();
   const warningsSet = new Set<string>();
+  const waits: BoardingWait[] = [];
 
   for (const seg of segments) {
     const signal = signals.get(seg.id);
     const delay = signal?.delaySeconds ?? 0;
+    const reachedAt = durationSeconds;
     durationSeconds += seg.durationSeconds + delay;
     totalDelaySeconds += delay;
 
@@ -248,7 +276,9 @@ export function evaluateCandidateSegments(
       if (edge.patternId !== currentPatternId) {
         currentPatternId = edge.patternId;
         boardings++;
-        durationSeconds += boardingWaitSeconds(edge);
+        const wait = boardingWait(edge, reachedAt, arrivals);
+        waits.push(wait);
+        durationSeconds += wait.seconds;
         const fareUpdate = incrementalFareCents(edge, {
           regularBusBoardings,
           paidMetro,
@@ -283,6 +313,7 @@ export function evaluateCandidateSegments(
     boardings,
     modes: [...modesSet],
     warnings: [...warningsSet],
+    waits,
   };
 }
 
@@ -307,6 +338,7 @@ export function findRouteForProfile(params: SearchParams): RouteSegment[] | unde
     penalizedEdgeIds,
     maxAccessWalkMeters,
     maxBoardings,
+    arrivals,
   } = params;
 
   const directDist = distanceMeters(origin.location, destination.location);
@@ -369,6 +401,7 @@ export function findRouteForProfile(params: SearchParams): RouteSegment[] | unde
         paidMetro: false,
         paidVlt: false,
         gCost,
+        elapsedSeconds: walkSec,
         prev: undefined,
         edge: undefined,
       });
@@ -443,6 +476,7 @@ export function findRouteForProfile(params: SearchParams): RouteSegment[] | unde
             paidMetro: current.paidMetro,
             paidVlt: current.paidVlt,
             gCost: nextG,
+            elapsedSeconds: current.elapsedSeconds + baseTime,
             prev: current,
             edge,
           });
@@ -459,10 +493,11 @@ export function findRouteForProfile(params: SearchParams): RouteSegment[] | unde
       let nextPaidMetro = current.paidMetro;
       let nextPaidVlt = current.paidVlt;
       let boardingCost = 0;
+      let waitSeconds = 0;
 
       if (!isSamePattern) {
-        boardingCost =
-          boardingWaitSeconds(edge) + (current.boardings > 0 ? TRANSFER_PENALTY_SECONDS : 0);
+        waitSeconds = boardingWait(edge, current.elapsedSeconds, arrivals).seconds;
+        boardingCost = waitSeconds + (current.boardings > 0 ? TRANSFER_PENALTY_SECONDS : 0);
         const fareUpdate = incrementalFareCents(edge, current);
         deltaFareCents = fareUpdate.deltaFareCents;
         nextRegularBusBoardings = fareUpdate.nextRegularBusBoardings;
@@ -494,6 +529,7 @@ export function findRouteForProfile(params: SearchParams): RouteSegment[] | unde
           paidMetro: nextPaidMetro,
           paidVlt: nextPaidVlt,
           gCost: nextG,
+          elapsedSeconds: current.elapsedSeconds + waitSeconds + baseTime,
           prev: current,
           edge,
         });

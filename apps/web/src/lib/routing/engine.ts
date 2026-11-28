@@ -6,6 +6,7 @@ import type {
   TransitSignal,
   TransitSignalProvider,
 } from "@/domain/types";
+import { ARRIVALS_LABEL, lookupArrivals } from "@/lib/arrivals";
 import { createTransitSignalProvider } from "@/signals";
 import { midpoint } from "./geo";
 import { getDefaultRioGraph } from "./gtfs";
@@ -134,6 +135,13 @@ function buildReasons(
     reasons.push(`Opção mais segura (${riskNote}) via ${lineSummary}.`);
   }
 
+  const firstWait = winner.waits[0];
+  if (firstWait?.source === "model") {
+    reasons.push(
+      `Próximo ${firstWait.line} passa em ${formatMinutes(firstWait.seconds)} em ${firstWait.stopName} (${ARRIVALS_LABEL}).`,
+    );
+  }
+
   // Highlight avoided closures that actually disrupted this route category.
   const closureReasonSet = new Set<string>();
   for (const closure of avoidedClosures) {
@@ -195,6 +203,7 @@ export async function planRoutesDetailed(
   const signalProvider = options.signalProvider ?? createTransitSignalProvider();
   const maxAccessWalkMeters = options.maxAccessWalkMeters ?? DEFAULT_MAX_ACCESS_WALK_METERS;
   const maxBoardings = options.maxBoardings ?? DEFAULT_MAX_BOARDINGS;
+  const arrivals = options.arrivals ?? lookupArrivals;
 
   const knownSignals = new Map<string, TransitSignal>();
   const blockedIds = new Set<string>();
@@ -217,6 +226,7 @@ export async function planRoutesDetailed(
       signals: knownSignals,
       maxAccessWalkMeters,
       maxBoardings,
+      arrivals,
     };
 
     const fastestSegments = findRouteForProfile({ ...baseParams, profile: "fastest" });
@@ -310,7 +320,7 @@ export async function planRoutesDetailed(
   const evaluated: EvaluatedCandidate[] = [];
   for (const segs of candidatePool.values()) {
     if (hasBlockedSegment(segs, blockedIds)) continue;
-    evaluated.push(evaluateCandidateSegments(segs, knownSignals, graph));
+    evaluated.push(evaluateCandidateSegments(segs, knownSignals, graph, arrivals));
   }
 
   const avoidedClosures = [...avoidedClosuresById.values()];
@@ -334,7 +344,7 @@ export async function planRoutesDetailed(
     }
     return {
       key,
-      candidate: evaluateCandidateSegments(segs, knownSignals, graph),
+      candidate: evaluateCandidateSegments(segs, knownSignals, graph, arrivals),
       closures,
     };
   });
