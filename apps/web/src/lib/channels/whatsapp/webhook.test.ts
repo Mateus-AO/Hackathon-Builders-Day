@@ -502,14 +502,14 @@ describe("WhatsApp webhook", () => {
       warn.mockRestore();
     });
 
-    it("does not react to a passenger who has not opted in", async () => {
+    it("reacts to a passenger who has not opted in", async () => {
       const waha = fakeWaha();
       const { res, queues } = await run(waha, { subscribers: createMemorySubscriberStore() }, 1500);
       await drain(queues);
       await vi.advanceTimersByTimeAsync(5000);
 
       expect(res.body.sent).toBe(true);
-      expect(waha.reactions).toEqual([]);
+      expect(emojis(waha)).toEqual([THINKING_REACTION, expect.any(String), DONE_REACTION]);
     });
 
     it("sends nothing to WAHA in a dry run", async () => {

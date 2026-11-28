@@ -25,16 +25,14 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * 🤔 ao receber, um veículo `delayMs` depois e 👍 quando a resposta sai, nunca antes de o veículo
  * ficar `visibleMs` na mensagem. O WhatsApp mostra só a última reação de cada pessoa, então sem
  * essas janelas uma resposta rápida trocaria tudo por 👍. As chamadas ao WAHA saem uma por vez,
- * na ordem da fila, e o 👍 entra na fila depois do veículo: é sempre a última. Sem opt-in, nada sai.
+ * na ordem da fila, e o 👍 entra na fila depois do veículo: é sempre a última. Vale para todo remetente; o dry run não tem cliente WAHA.
  */
 export function startStatusReactions(options: {
   react: (reaction: string) => Promise<void>;
-  optedIn: () => Promise<boolean>;
   delayMs?: number;
   visibleMs?: number;
   pickVehicle?: () => string;
 }): StatusReactions {
-  const enabled = options.optedIn().catch(() => false);
   const visibleMs = options.visibleMs ?? VEHICLE_VISIBLE_MS;
   let tail: Promise<void> = Promise.resolve();
   let outcome: "pending" | "replied" | "abandoned" = "pending";
@@ -54,7 +52,7 @@ export function startStatusReactions(options: {
   };
   const enqueue = (step: () => Promise<unknown>) => {
     tail = tail.then(async () => {
-      if (await enabled) await step();
+      await step();
     });
   };
   const finish = () => {

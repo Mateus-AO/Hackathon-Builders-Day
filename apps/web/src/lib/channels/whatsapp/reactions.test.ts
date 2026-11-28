@@ -27,7 +27,7 @@ describe("startStatusReactions", () => {
 
   it("lets a vehicle already in flight finish before sending 👍, so 👍 is the last reaction", async () => {
     const waha = controllableWaha();
-    const reactions = startStatusReactions({ react: waha.react, optedIn: async () => true, pickVehicle: () => "🚌" });
+    const reactions = startStatusReactions({ react: waha.react, pickVehicle: () => "🚌" });
     await vi.advanceTimersByTimeAsync(0);
     await waha.releaseNext(); // 🤔
     await vi.advanceTimersByTimeAsync(1000); // 🚌 sai e fica em voo
@@ -50,7 +50,7 @@ describe("startStatusReactions", () => {
       sent.push({ reaction, at: Date.now() });
     };
     const t0 = Date.now();
-    const reactions = startStatusReactions({ react, optedIn: async () => true, pickVehicle: () => "🚌" });
+    const reactions = startStatusReactions({ react, pickVehicle: () => "🚌" });
     await vi.advanceTimersByTimeAsync(200); // a resposta sai em 200 ms
     const queue = reactions.done(true);
     await vi.advanceTimersByTimeAsync(5000);
@@ -64,7 +64,7 @@ describe("startStatusReactions", () => {
 
   it("keeps the vehicle queued behind a slow 🤔 and sends 👍 after it", async () => {
     const waha = controllableWaha();
-    const reactions = startStatusReactions({ react: waha.react, optedIn: async () => true, pickVehicle: () => "🚌" });
+    const reactions = startStatusReactions({ react: waha.react, pickVehicle: () => "🚌" });
     await vi.advanceTimersByTimeAsync(1000); // 🤔 ainda em voo; 🚌 entra na fila atrás dele
 
     const queue = reactions.done(true);
@@ -80,7 +80,7 @@ describe("startStatusReactions", () => {
     const react = vi.fn(async (reaction: string) => {
       if (reaction === "🚌") throw new Error("WAHA 500");
     });
-    const reactions = startStatusReactions({ react, optedIn: async () => true, pickVehicle: () => "🚌" });
+    const reactions = startStatusReactions({ react, pickVehicle: () => "🚌" });
     await vi.advanceTimersByTimeAsync(1000);
     const queue = reactions.done(true);
     await vi.advanceTimersByTimeAsync(0);
@@ -90,24 +90,11 @@ describe("startStatusReactions", () => {
 
   it("does not send 👍 when the reply was not sent, and leaves no timer behind", async () => {
     const react = vi.fn(async () => {});
-    const reactions = startStatusReactions({ react, optedIn: async () => true });
+    const reactions = startStatusReactions({ react });
     await vi.advanceTimersByTimeAsync(0);
     await reactions.done(false);
     await vi.advanceTimersByTimeAsync(5000);
     expect(react.mock.calls).toEqual([[THINKING_REACTION]]);
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("sends nothing when the opt-in lookup fails", async () => {
-    const react = vi.fn(async () => {});
-    const reactions = startStatusReactions({
-      react,
-      optedIn: async () => {
-        throw new Error("redis fora");
-      },
-    });
-    await vi.advanceTimersByTimeAsync(1000);
-    await reactions.done(true);
-    expect(react).not.toHaveBeenCalled();
   });
 });
