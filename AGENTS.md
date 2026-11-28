@@ -17,6 +17,8 @@
 
 `@all` chama todo mundo. Só edite a pasta de outra pessoa depois que o dono ou o lead aprovar a passagem no board.
 
+Cada projeto vive em `projects/<nome-do-projeto>/`, com README, dependências e comandos próprios; veja [projects/README.md](projects/README.md).
+
 ## Board
 
 O board é a issue fixada #1. Use `tools/board`, que precisa só do `gh` logado.
