@@ -104,7 +104,7 @@ A conversa em andamento fica no Upstash (`KV_REST_API_URL`/`KV_REST_API_TOKEN`) 
 Quem responde, em ordem (`AGENT_PROVIDERS`, padrão `bridge,gateway,demo`):
 
 1. `bridge`: CLI no PC do Mateus por túnel (`AGENT_BRIDGE_URL`, `AGENT_BRIDGE_SECRET`); veja [tools/agent-bridge](../../tools/agent-bridge/README.md).
-2. `gateway`: `anthropic/claude-haiku-5-5` pelo AI Gateway. Na Vercel autentica sozinho; local, com `AI_GATEWAY_API_KEY` ou `vercel env pull`. Acima de 300 chamadas por hora, pula para o demo.
+2. `gateway`: `anthropic/claude-haiku-5.5` pelo AI Gateway (troque com `AI_GATEWAY_MODEL`, um ID do catálogo em https://ai-gateway.vercel.sh/v1/models). Na Vercel autentica sozinho; local, com `AI_GATEWAY_API_KEY` ou o `VERCEL_OIDC_TOKEN` do `vercel env pull`. O Gateway exige cartão cadastrado no time da Vercel, mesmo para o crédito grátis; sem ele, toda chamada falha e o chat cai no demo. Acima de 300 chamadas por hora, pula para o demo.
 3. `demo`: regras e o dicionário de lugares, sem modelo. Nunca falha.
 
 Lugares: primeiro o dicionário (`src/lib/chat/places.ts`, pontos do GTFS mais bairros e lugares conhecidos); se não achar, a coordenada do modelo, só dentro do município do Rio. A resposta sempre começa dizendo de onde para onde entendeu.

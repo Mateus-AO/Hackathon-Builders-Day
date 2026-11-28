@@ -64,8 +64,9 @@ export function createAgentLinks(env: ChainEnv, hasGatewayBudget: () => Promise<
       const config = bridgeConfig(env);
       if (config) links.push({ provider: createBridgeProvider(config), timeoutMs: bridgeTimeout });
     } else if (name === "gateway") {
-      if (env.VERCEL || env.AI_GATEWAY_API_KEY) {
-        links.push({ provider: createGatewayProvider({ hasBudget: hasGatewayBudget }), timeoutMs: 8000 });
+      if (env.VERCEL || env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN) {
+        const model = env.AI_GATEWAY_MODEL?.trim() || undefined;
+        links.push({ provider: createGatewayProvider({ hasBudget: hasGatewayBudget, model }), timeoutMs: 8000 });
       }
     } else {
       links.push({ provider: demoProvider, timeoutMs: 1000 });

@@ -3,7 +3,8 @@ import { explanationSchema, extractionSchema, toPlainText } from "../schema";
 import { EXPLAIN_SYSTEM, EXTRACT_SYSTEM, explainPayload, extractPayload } from "./prompts";
 import type { AgentProvider } from "./types";
 
-export const GATEWAY_MODEL = "anthropic/claude-haiku-5-5";
+/** ID do catálogo do AI Gateway (com ponto: `claude-haiku-5.5`). Troque com `AI_GATEWAY_MODEL`. */
+export const GATEWAY_MODEL = "anthropic/claude-haiku-5.5";
 
 export type GatewayOptions = {
   /** `false` quando o teto global de chamadas da hora estourou: o provedor recusa sem chamar. */
