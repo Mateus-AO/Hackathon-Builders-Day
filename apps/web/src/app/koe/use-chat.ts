@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { ChatResponse, LatLng } from "@/domain/types";
+import { useProgress } from "./use-progress";
 
 export type Gps = { state: "off" } | { state: "asking" } | { state: "on"; location: LatLng; inRio: boolean } | { state: "denied" };
 export type Turn = { from: "user" | "koe"; text: string };
@@ -45,6 +46,7 @@ async function ask(text: string, location: LatLng | undefined): Promise<ChatResp
 
 export function useChat() {
   const [busy, setBusy] = useState(false);
+  const { progress, start, finish } = useProgress();
   const [gps, setGps] = useState<Gps>({ state: "off" });
   const [turns, setTurns] = useState<Turn[]>([]);
   const [answer, setAnswer] = useState<ChatResponse | null>(null);
@@ -63,14 +65,16 @@ export function useChat() {
       setTurns((t) => [...t, { from: "user", text: clean }]);
       const g = gpsRef.current;
       const loc = location ?? (g.state === "on" && g.inRio ? g.location : undefined);
+      start();
       const res = await ask(clean, loc);
+      await finish();
       busyRef.current = false;
       setBusy(false);
       if (typeof res === "string") return say(res);
       say(res.message);
       setAnswer(res);
     },
-    [say],
+    [say, start, finish],
   );
 
   const askGps = useCallback(
@@ -109,7 +113,7 @@ export function useChat() {
     setAnswer(null);
   }, []);
 
-  return { busy, gps, turns, answer, send, askGps, reset };
+  return { busy, progress, gps, turns, answer, send, askGps, reset };
 }
 
 export type Chat = ReturnType<typeof useChat>;

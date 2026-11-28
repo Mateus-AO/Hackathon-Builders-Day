@@ -126,6 +126,36 @@ describe("GTFS parser and synthetic multi-criteria routing", () => {
     expect(await safestReason(remote)).toContain("menor exposição a risco (40%)");
   });
 
+  it("compacts verbose index timestamps in warning reasons and reports delay suffix at most once", async () => {
+    const stub = createStubTransitSignalProvider([
+      {
+        center: { lat: -22.91, lng: -43.185 },
+        radiusMeters: 250,
+        modes: ["bus"],
+        signal: {
+          blocked: false,
+          riskScore: 0.45,
+          delaySeconds: 180,
+          reasons: [
+            "ISP-RJ: 10 roubos em coletivo registrados na área da 12ª DP nos 12 meses até 2026-10; índice gerado em 2026-11-28T16:26:59+00:00.",
+            "SMTR/Prefeitura do Rio: chegadas observadas (histórico): mediana de 108 s neste trecho.",
+          ],
+        },
+      },
+    ]);
+    const remote: TransitSignalProvider = { source: "remote", getSignals: stub.getSignals };
+
+    const routes = await planRoutes({ origin, destination, departAt }, { graph, signalProvider: remote });
+    const cheapest = routes.find((r) => r.category === "cheapest")!;
+    const safest = routes.find((r) => r.category === "safest")!;
+
+    expect(cheapest.reasons.some((r) => r.includes("índice gerado em"))).toBe(false);
+    expect(safest.reasons.some((r) => r.includes("índice gerado em"))).toBe(false);
+    expect(cheapest.reasons.some((r) => r.startsWith("Atenção: ISP-RJ: 10 roubos em coletivo"))).toBe(true);
+    expect(cheapest.reasons.filter((r) => r.includes("previstos"))).toHaveLength(1);
+    expect(safest.reasons.some((r) => r.startsWith("Evita: ISP-RJ: 10 roubos em coletivo"))).toBe(true);
+  });
+
   it("prunes blocked segments and forces the engine to route around closures", async () => {
     const provider = createStubTransitSignalProvider([
       {

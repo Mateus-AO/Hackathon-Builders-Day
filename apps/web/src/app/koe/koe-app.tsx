@@ -48,6 +48,9 @@ export function KoeApp() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [tab, overlay?.kind]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.on.dark ? "dark" : "light";
+  }, [settings.on.dark]);
 
   function openTrip(trip: SavedTrip, alternative: boolean) {
     chat.reset();

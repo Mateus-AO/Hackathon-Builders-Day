@@ -15,9 +15,9 @@ const MODES: { id: Mode; label: string }[] = [
 ];
 
 const STATUS_STYLE = {
-  INTERDITADA: { dot: "#e5432d", ink: "#a3220f", pulse: true },
-  DESVIADA: { dot: "#b4237a", ink: "#8a1a5d", pulse: false },
-  ATRASO: { dot: "#d9a400", ink: "#6b5200", pulse: false },
+  INTERDITADA: { dot: "#e5432d", ink: "var(--koe-ink-bad)", pulse: true },
+  DESVIADA: { dot: "#b4237a", ink: "var(--koe-ink-detour)", pulse: false },
+  ATRASO: { dot: "#d9a400", ink: "var(--koe-ink-slow)", pulse: false },
 } as const;
 
 export function Inicio({
