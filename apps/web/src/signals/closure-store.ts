@@ -24,3 +24,15 @@ export function createMemoryClosureStore(): ClosureStore {
     },
   };
 }
+
+// Um por processo: em dev, a API do Gestor Público e o roteamento enxergam o mesmo store.
+let processStore: ClosureStore | undefined;
+
+/**
+ * Store das interdições do deploy. Sem Redis configurado, fica em memória e só vale
+ * na instância que recebeu a aprovação.
+ */
+export function getClosureStore(_env: Record<string, string | undefined> = process.env): ClosureStore {
+  processStore ??= createMemoryClosureStore();
+  return processStore;
+}

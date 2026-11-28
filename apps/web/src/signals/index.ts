@@ -1,12 +1,12 @@
 import type { RouteSegment, TransitSignal, TransitSignalProvider } from "@/domain/types";
-import { createMemoryClosureStore, type ClosureStore } from "./closure-store";
+import { getClosureStore, type ClosureStore } from "./closure-store";
 import { closureSignal } from "./closures";
 import { CLEAR_SIGNAL, combineSignals } from "./combine";
 import { createHttpTransitSignalProvider } from "./http";
 import { RIO_SAMPLE_ZONES } from "./samples";
 import { createStubTransitSignalProvider } from "./stub";
 
-export { createMemoryClosureStore, type ClosureStore } from "./closure-store";
+export { createMemoryClosureStore, getClosureStore, type ClosureStore } from "./closure-store";
 export { createStubTransitSignalProvider, type SampleZone } from "./stub";
 
 /** Vai nos trechos de ônibus quando o modelo de chegada não responde. */
@@ -37,7 +37,7 @@ async function modelSignals(
  */
 export function createTransitSignalProvider(
   env: Record<string, string | undefined> = process.env,
-  closures: ClosureStore = createMemoryClosureStore(),
+  closures: ClosureStore = getClosureStore(env),
 ): TransitSignalProvider {
   const url = env.TRANSIT_SIGNAL_URL?.trim();
   const base = url ? createHttpTransitSignalProvider(url) : createStubTransitSignalProvider(RIO_SAMPLE_ZONES);
