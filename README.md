@@ -6,7 +6,7 @@ Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ô
 
 ## Identificação
 
-- **Nome do time:** _a definir_
+- **Nome do time:** Liga IMPACT
 - **Trilha:** Prefeitura do Rio (Trilha 1, Monitor Inteligente da Mobilidade)
 - **Integrantes:**
   - Mateus (`@Mateus-AO`): setup Next.js e TypeScript, agente de IA, API, mapa interativo, webhook WAHA e deploy (`apps/web/src/app/api`, `apps/web/src/lib/chat`, `apps/web/src/domain`)
@@ -16,9 +16,9 @@ Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ô
 
 ## Problema
 
-Cerca de 3 milhões de passageiros usam o transporte municipal do Rio de Janeiro todos os dias sem informação confiável em tempo real sobre quando o próximo ônibus chega ou quais trechos têm risco, atraso ou interdição. Do lado público, a Secretaria Municipal de Transportes (SMTR) possui o planejado (GTFS estático) e o realizado (GPS da frota), mas não cruza essas duas bases enquanto o serviço roda.
+Cerca de 3 milhões de passageiros usam o transporte municipal do Rio de Janeiro todos os dias sem informação confiável em tempo real sobre quando o próximo ônibus chega ou quais trechos têm risco, atraso ou interdição. O ônibus é o principal meio de trabalho no estado: [35,8% dos trabalhadores vão de ônibus, contra 4,8% de trem ou metrô](https://diariodotransporte.com.br/2025/12/13/santo-andre-sp-e-onde-mais-estudantes-precisam-sair-da-cidade-rio-de-janeiro-concentra-a-maior-parte-das-viagens-de-onibus-e-sao-paulo-tem-as-viagens-de-motos-trens-e-metro-mais-longas/) (Censo 2022). E o carioca [gasta em média 58 minutos por viagem](https://www.infomoney.com.br/consumo/rio-e-cidade-em-que-usuario-gasta-mais-tempo-para-deslocamento/) (Moovit 2024). Do lado público, a Secretaria Municipal de Transportes (SMTR) possui o planejado (GTFS estático) e o realizado (GPS da frota), mas não cruza essas duas bases enquanto o serviço roda.
 
-Hoje o passageiro depende de aplicativos genéricos de mapa que não removem interdições operacionais locais nem ponderam risco por trecho, e só descobre o problema no ponto. A operação pública, por sua vez, apura atrasos, desvios e viagens não realizadas horas depois ou no dia seguinte. Isso custa tempo diário a milhões de pessoas, quebra baldeações e retira da Prefeitura a janela de ação para avisar e redirecionar passageiros durante o incidente.
+Hoje o passageiro depende de aplicativos genéricos de mapa que não removem interdições operacionais locais nem ponderam risco por trecho, e só descobre o problema no ponto. Só em 2025, conflitos armados [desviaram 775 linhas de ônibus](https://iclnoticias.com.br/conflitos-armados-desviaram-775-linhas-de-onibus-e-paralisaram-trens-no-rio-em-2025/). Na greve de junho de 2026, [a espera na Avenida Brasil passou de 20 para 50 minutos](https://tribunadosertao.com.br/rj-em-foco/2026/06/30/931164-a-pessoa-e-amassada-e-humilhada-diz-passageiro-ao-tentar-entrar-em-onibus-lotado-no-rio). A operação pública, por sua vez, apura atrasos, desvios e viagens não realizadas horas depois ou no dia seguinte. Isso custa tempo diário a milhões de pessoas ([3 em cada 10 cariocas levam mais de 1 hora até o trabalho](https://www.acessa.com/noticias/2025/10/287929-mais-pobres-e-pretos-gastam-mais-tempo-no-transporte-ate-o-trabalho-no-brasil.html), segundo o Censo 2022), quebra baldeações e retira da Prefeitura a janela de ação para avisar e redirecionar passageiros durante o incidente.
 
 ## Resumo da solução
 
@@ -39,7 +39,7 @@ O projeto usa um monorepo com duas partes em `apps/` e uma ponte local opcional 
 
 1. **Agente do passageiro (`POST /api/chat` e `POST /api/channels/whatsapp/webhook`):** ambos chamam `handleChatMessage` em [`apps/web/src/lib/chat/handle-chat.ts`](apps/web/src/lib/chat/handle-chat.ts). O fluxo tem quatro passos:
    - Extrai origem, destino e preferências do texto livre com esquema validado em Zod (`extractionSchema`).
-   - Resolve lugares pelo dicionário do Rio (`apps/web/src/lib/chat/places.ts`, com fallback de coordenada apenas dentro do município). Quando falta origem ou destino, salva o rascunho no Upstash Redis por 30 minutos e pergunta o dado faltante.
+   - Resolve lugares pelo dicionário local do Rio (`apps/web/src/lib/chat/places.ts`, incluindo estações e terminais), depois pelo geocodificador OpenStreetMap Nominatim (`apps/web/src/lib/chat/geocode.ts`, restrito ao município do Rio, bloqueando termos vagos e creditando `Localização: OpenStreetMap.`) e, por último, por coordenada sugerida pelo modelo dentro do município. Quando falta origem ou destino, salva o rascunho no Upstash Redis por 30 minutos e pergunta o dado faltante.
    - Chama o motor de rotas (`apps/web/src/lib/routing/engine.ts`) sobre o grafo GTFS em memória (7.485 paradas e 935 padrões de ônibus da SMTR somados a MetrôRio L1, L2 e L4 e VLT L1, L2 e L3). O motor consulta `TransitSignalProvider` em até 4 rodadas para remover trechos bloqueados por interdições e recalcular rotas considerando atraso e risco. Para links diretos do WhatsApp com coordenadas (`/?from=...&to=...`), o frontend chama `POST /api/routes` ([`apps/web/src/app/api/routes/route.ts`](apps/web/src/app/api/routes/route.ts)), que roda o motor de rotas direto sem chamar o LLM.
    - Redige uma explicação curta em português a partir das rotas calculadas e das interdições evitadas.
 2. **Fontes de resposta do `/api/chat` (`AgentChain` em [`apps/web/src/lib/chat/agent/chain.ts`](apps/web/src/lib/chat/agent/chain.ts)):** a cadeia segue a ordem de `AGENT_PROVIDERS` (padrão `bridge,gateway,demo`) e informa no campo `sources.agent` qual camada respondeu:
@@ -67,8 +67,8 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 ### Bibliotecas, infraestrutura e modelos
 
 - **Web (`apps/web/package.json`):** Next.js 16, React 19, TypeScript 5.9, Zod 4, Vercel AI SDK (`ai` e `@ai-sdk/google`), Leaflet 1.9, Vitest 5 e Google Fonts (`Inter` e `Inter Tight`).
-- **Modelo e sinais (`apps/model`):** Python 3.11+, NumPy, FastAPI, Uvicorn, Shapely e suporte opcional a LightGBM (`modelo_eta.py`).
-- **Serviços externos e modelos de IA:** Vercel (hospedagem web), Railway (serviço de sinais e WAHA), Upstash Redis (estado do chat, interdições, eventos, inscritos do WhatsApp e deduplicação do webhook), WAHA (`devlikeapro/waha`), Tailscale (túnel da ponte CLI local), tiles de mapa do OpenStreetMap (`tile.openstreetmap.org`), Claude Haiku 5.5 e Sonnet 5.5 (Anthropic) e Gemini 4 Neon (Google).
+- **Modelo e sinais (`apps/model`):** Python 3.11+, NumPy, LightGBM 4.7 (`apps/model/requirements-modelo.txt`), FastAPI, Uvicorn e Shapely.
+- **Serviços externos e modelos de IA:** Vercel (hospedagem web), Railway (serviço de sinais e WAHA), Upstash Redis (estado do chat, interdições, eventos, inscritos do WhatsApp e deduplicação do webhook), WAHA (`devlikeapro/waha`), Tailscale (túnel da ponte CLI local), OpenStreetMap (tiles de mapa em `tile.openstreetmap.org` e geocodificação Nominatim em `nominatim.openstreetmap.org`), Claude Haiku 5.5 e Sonnet 5.5 (Anthropic) e Gemini 4 Neon (Google).
 
 ### Scripts de referência e skills de terceiros
 
@@ -77,7 +77,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 
 ### Dados que não foram feitos no dia
 
-- **Dados oficiais de transporte, fonte: SMTR, Prefeitura do Rio de Janeiro** (obtidos em [`jucmaluco/builders-day-rio/mobilidade`](https://github.com/jucmaluco/builders-day-rio/tree/main/mobilidade)): `gtfs_schedule.zip` (base do grafo em [`apps/web/src/lib/routing/data/rio-gtfs-graph.json`](apps/web/src/lib/routing/data/rio-gtfs-graph.json)), histórico de chegadas observadas de 07, 14 e 21/11/2026 (usado no modelo de ETA e em [`apps/model/data/segment_stats.json`](apps/model/data/segment_stats.json)) e arquivos de GPS dos casos principal, adicional e linhas de exemplo (`483` e `557`, usados nos replays em `apps/web/src/lib/events/data/`).
+- **Dados oficiais de transporte, fonte: SMTR, Prefeitura do Rio de Janeiro** (obtidos em [`jucmaluco/builders-day-rio/mobilidade`](https://github.com/jucmaluco/builders-day-rio/tree/main/mobilidade) e no BigQuery público `rj-smtr.monitoramento`): `gtfs_schedule.zip` (base do grafo em [`apps/web/src/lib/routing/data/rio-gtfs-graph.json`](apps/web/src/lib/routing/data/rio-gtfs-graph.json)), histórico de chegadas observadas de 07, 14 e 21/11/2026 (usado no modelo de ETA e em [`apps/model/data/segment_stats.json`](apps/model/data/segment_stats.json)), camadas agregadas de trânsito típico da frota em [`apps/model/data/`](apps/model/data/README.md) (GPS oficial de 07, 14 e 21/11/2026 e BigQuery de 27/05/2025 a 20/11/2026 sem sábados de 2026) e arquivos de GPS dos casos principal, adicional e linhas de exemplo (`483` e `557`, usados nos replays em `apps/web/src/lib/events/data/`).
 - **MetrôRio e VLT Carioca:** estações, linhas e tarifas de referência cadastradas estaticamente em [`apps/web/src/lib/routing/metro-vlt.ts`](apps/web/src/lib/routing/metro-vlt.ts), porque o GTFS da SMTR cobre ônibus SPPO e BRT.
 - **Camadas públicas históricas de risco no serviço de sinais** ([`apps/model/build_risk_layers.py`](apps/model/build_risk_layers.py) e [`apps/model/data/stop_risk_index.json`](apps/model/data/stop_risk_index.json)): roubos em coletivo por delegacia do ISP-RJ (12 meses até 10/2026), polígonos de delegacias (Data.Rio e Siurb) e suscetibilidade a inundação SGB/CPRM (camada de 14/07/2025).
 
@@ -182,10 +182,10 @@ Para atender às regras do evento com transparência, cada parte do deploy usa o
 
 | Artefato | Arquivo | Observação |
 | --- | --- | --- |
-| Previsões do caso principal (Nível 1) | [`apps/model/previsoes-caso-principal.csv`](apps/model/previsoes-caso-principal.csv) | 42.480 previsões, modelo v2 heurística no traçado (`--sem-gbm`). Validação local no holdout de 21/11/2026: 79,74% com erro de até 2 min (10.703 pedidos). |
-| Previsões do caso adicional (Nível 1) | [`apps/model/previsoes-caso-adicional.csv`](apps/model/previsoes-caso-adicional.csv) | 226 previsões, mesmo modelo v2. |
+| Previsões do caso principal (Nível 1) | [`apps/model/previsoes-caso-principal.csv`](apps/model/previsoes-caso-principal.csv) | 42.480 previsões, heurística v3 com correção residual por LightGBM e calibração por horizonte (`apps/model/entregar_lgbm_v3.py`). Validação local no holdout de 21/11/2026: 84,0% com erro de até 2 min (8.988 de 10.703 pedidos). |
+| Previsões do caso adicional (Nível 1) | [`apps/model/previsoes-caso-adicional.csv`](apps/model/previsoes-caso-adicional.csv) | 226 previsões, mesmo modelo LightGBM sobre a heurística v3. |
 | Eventos candidatos (Nível 2) | [`apps/model/eventos.csv`](apps/model/eventos.csv) | 29 eventos gerados por `apps/model/detector_eventos.py` (`regras-gps-gtfs-v1`). Também exportável via `GET /api/events/eventos.csv` e no painel `/gestor`. |
-| Decisões de triagem (Nível 3) | `GET /api/events/decisoes.csv` e [`apps/model/triagem_eventos.py`](apps/model/triagem_eventos.py) | Exportação dinâmica na API web, download em `/gestor` e CLI de revisão humana em `apps/model`. Arquivo estático `apps/model/decisoes.csv` ainda pendente na `main`. |
+| Decisões de triagem (Nível 3) | [`apps/model/decisoes.csv`](apps/model/decisoes.csv) | 29 decisões sobre os alertas de `eventos.csv` (triagem por `claude-sonnet-5-5` e revisão humana: 28 aceitos, 1 rejeitado). Também exportável via `GET /api/events/decisoes.csv` e no painel `/gestor`. |
 
 ## Documentação técnica
 
