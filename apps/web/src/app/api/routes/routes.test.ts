@@ -49,4 +49,34 @@ describe("POST /api/routes", () => {
     const res = await POST(req("{broken", "198.51.100.13"));
     expect(res.status).toBe(400);
   });
+
+  it("rejeita corpo acima do limite com 413", async () => {
+    const res = await POST(req("x".repeat(5000), "198.51.100.14"));
+    expect(res.status).toBe(413);
+  });
+
+  it("rejeita departAt inválido ou nome acima de 120 caracteres", async () => {
+    const badDate = await POST(
+      req(
+        {
+          origin: { name: "Copacabana", location: { lat: -22.9711, lng: -43.1822 } },
+          destination: { name: "Maracanã", location: { lat: -22.9121, lng: -43.2302 } },
+          departAt: "ontem",
+        },
+        "198.51.100.15",
+      ),
+    );
+    expect(badDate.status).toBe(400);
+
+    const longName = await POST(
+      req(
+        {
+          origin: { name: "A".repeat(121), location: { lat: -22.9711, lng: -43.1822 } },
+          destination: { name: "Maracanã", location: { lat: -22.9121, lng: -43.2302 } },
+        },
+        "198.51.100.16",
+      ),
+    );
+    expect(longName.status).toBe(400);
+  });
 });

@@ -354,6 +354,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 
 .koe-map-card { margin: 0; background: var(--koe-surface); border-radius: 18px; box-shadow: 0 0 0 1px var(--koe-border); overflow: hidden; display: flex; flex-direction: column; }
 .koe-map-canvas { width: 100%; height: 260px; background: var(--koe-bg); z-index: 1; }
+.koe-map-fallback { padding: 36px 16px; text-align: center; color: var(--koe-text-3); font-size: 14px; background: var(--koe-bg); }
 .koe-map-card.tall .koe-map-canvas { height: 320px; }
 @media (min-width: 900px) {
   .koe-map-canvas { height: 320px; }

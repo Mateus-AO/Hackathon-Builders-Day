@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AvoidedClosureInfo, LatLng, Place, RankedRoute, RouteSegment } from "@/domain/types";
@@ -51,7 +51,7 @@ function closureIcon(L: typeof Leaflet): Leaflet.DivIcon {
   });
 }
 
-function dedupeClosures(closures: readonly AvoidedClosureInfo[]): AvoidedClosureInfo[] {
+export function dedupeClosures(closures: readonly AvoidedClosureInfo[]): AvoidedClosureInfo[] {
   const seen = new Set<string>();
   const unique: AvoidedClosureInfo[] = [];
   for (const c of closures) {
@@ -72,8 +72,10 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
   const mapRef = useRef<Leaflet.Map | null>(null);
   const layerRef = useRef<Leaflet.LayerGroup | null>(null);
   const leafletRef = useRef<typeof Leaflet | null>(null);
+  const fittedKeyRef = useRef<string | null>(null);
   const onSelectRef = useRef(onSelectRoute);
   onSelectRef.current = onSelectRoute;
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,10 +86,15 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
 
       let L = leafletRef.current;
       if (!L) {
-        const mod = await import("leaflet");
-        L = (mod.default ?? mod) as typeof Leaflet;
-        if (cancelled) return;
-        leafletRef.current = L;
+        try {
+          const mod = await import("leaflet");
+          L = (mod.default ?? mod) as typeof Leaflet;
+          if (cancelled) return;
+          leafletRef.current = L;
+        } catch {
+          if (!cancelled) setFailed(true);
+          return;
+        }
       }
 
       if (!mapRef.current) {
@@ -95,11 +102,11 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
           center: RIO_CENTER,
           zoom: 12,
           scrollWheelZoom: false,
+          zoomAnimation: false,
           attributionControl: true,
         });
-        L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-          subdomains: "abcd",
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
           maxZoom: 19,
         }).addTo(map);
         mapRef.current = map;
@@ -233,10 +240,14 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
           .addTo(group);
       }
 
-      if (boundsPoints.length >= 2) {
-        map.fitBounds(L.latLngBounds(boundsPoints), { padding: [36, 36], maxZoom: 16 });
-      } else if (boundsPoints.length === 1) {
-        map.setView(boundsPoints[0]!, 14);
+      const fitKey = `${route.id}:${originLoc?.lat ?? ""},${originLoc?.lng ?? ""}:${destLoc?.lat ?? ""},${destLoc?.lng ?? ""}`;
+      if (fittedKeyRef.current !== fitKey) {
+        fittedKeyRef.current = fitKey;
+        if (boundsPoints.length >= 2) {
+          map.fitBounds(L.latLngBounds(boundsPoints), { padding: [36, 36], maxZoom: 16 });
+        } else if (boundsPoints.length === 1) {
+          map.setView(boundsPoints[0]!, 14);
+        }
       }
       map.invalidateSize();
     }
@@ -250,9 +261,11 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
 
   useEffect(() => {
     return () => {
+      mapRef.current?.stop();
       mapRef.current?.remove();
       mapRef.current = null;
       layerRef.current = null;
+      fittedKeyRef.current = null;
     };
   }, []);
 
@@ -261,7 +274,11 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
 
   return (
     <figure className={`koe-map-card ${size}`} aria-label="Mapa interativo da rota">
-      <div ref={hostRef} className="koe-map-canvas" />
+      {failed ? (
+        <div className="koe-map-fallback">Não foi possível carregar o mapa agora.</div>
+      ) : (
+        <div ref={hostRef} className="koe-map-canvas" />
+      )}
       <figcaption className="koe-map-legend">
         <span className="koe-map-key">
           <span className="koe-map-swatch origin" aria-hidden="true">A</span>

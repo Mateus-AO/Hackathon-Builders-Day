@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RankedRoute } from "@/domain/types";
 import { CATEGORY_LABEL, fare, lineColor, lineLabel, minutes, placeName, rideLegs, walkSeconds } from "./format";
-import { RouteMap } from "./route-map";
+import { dedupeClosures, RouteMap } from "./route-map";
 import { ArrowRight, Back, Badge, Simulado } from "./ui";
 import type { Chat } from "./use-chat";
 import { stepLabel } from "./use-progress";
@@ -27,7 +27,9 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
     setSelectedId(null);
   }, [answer]);
 
-  const routes = answer?.status === "routes" ? uniqueRoutes(answer.routes) : [];
+  const routes = useMemo(() => (answer?.status === "routes" ? uniqueRoutes(answer.routes) : []), [answer]);
+  const allRoutes = useMemo(() => routes.map((r) => r.route), [routes]);
+  const closuresCount = useMemo(() => dedupeClosures(answer?.avoidedClosures ?? []).length, [answer]);
   const activeRoute = routes.find((r) => r.route.id === selectedId)?.route ?? routes[0]?.route ?? null;
   const lastIsKoe = turns.at(-1)?.from === "koe";
   const needOrigin = answer?.status === "need_origin" && lastIsKoe && !busy;
@@ -115,10 +117,10 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
               <span className="koe-chip static">Para: {placeName(answer.request.destination.name, "Destino")}</span>
             </div>
             {answer.sources.signals === "stub" && <Simulado>Bloqueios e riscos desta versão são dados de exemplo, não informação ao vivo.</Simulado>}
-            {answer.avoidedClosures.length > 0 && (
+            {closuresCount > 0 && (
               <p className="koe-alert">
                 <span className="koe-dot bad" aria-hidden="true" />
-                {answer.avoidedClosures.length === 1 ? "1 interdição no caminho." : `${answer.avoidedClosures.length} interdições no caminho.`} As rotas já desviam.
+                {closuresCount === 1 ? "1 interdição no caminho." : `${closuresCount} interdições no caminho.`} As rotas já desviam.
               </p>
             )}
             {activeRoute && (
@@ -144,7 +146,7 @@ export function Busca({ chat, onBack, onOpen }: { chat: Chat; onBack: () => void
                 )}
                 <RouteMap
                   route={activeRoute}
-                  alternatives={routes.map((r) => r.route)}
+                  alternatives={allRoutes}
                   origin={answer.request.origin}
                   destination={answer.request.destination}
                   avoidedClosures={answer.avoidedClosures}

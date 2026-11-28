@@ -38,9 +38,29 @@ function error(status: number, message: string) {
   return NextResponse.json({ error: message }, { status });
 }
 
+async function readLimited(request: Request, limit: number): Promise<string | undefined> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 export async function POST(request: Request) {
-  const raw = await request.text();
-  if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) return error(413, "Pedido grande demais");
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (declared > MAX_BODY_BYTES) return error(413, "Pedido grande demais");
+  const raw = await readLimited(request, MAX_BODY_BYTES);
+  if (raw === undefined) return error(413, "Pedido grande demais");
 
   let json: unknown;
   try {
