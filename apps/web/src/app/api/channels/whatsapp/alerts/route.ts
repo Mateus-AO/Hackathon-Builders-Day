@@ -12,11 +12,16 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+/** Aceita `ALERTS_TOKEN` ou `GESTOR_TOKEN`; sem nenhum dos dois configurado, recusa sempre. */
 function hasValidToken(request: Request): boolean {
-  const expected = process.env.ALERTS_TOKEN?.trim();
   const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  return Boolean(expected && given && secretsMatch(given, expected));
+  if (!given) return false;
+  return [process.env.ALERTS_TOKEN, process.env.GESTOR_TOKEN]
+    .map((token) => token?.trim())
+    .some((expected) => Boolean(expected) && secretsMatch(given, expected!));
 }
+
+const UNAUTHORIZED = "exige Authorization: Bearer <ALERTS_TOKEN ou GESTOR_TOKEN>";
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -31,12 +36,12 @@ function parseAlert(body: unknown): (ProactiveAlert & { chatIds?: string[] }) | 
 
 /**
  * Alerta proativo de um evento aprovado no Gestor Público. Envio real exige
- * `Authorization: Bearer $ALERTS_TOKEN`; `?dryRun=1` mostra o texto e os destinatários sem enviar.
+ * `Authorization: Bearer $ALERTS_TOKEN` (ou `$GESTOR_TOKEN`); `?dryRun=1` mostra o texto e os destinatários sem enviar.
  */
 export async function POST(request: Request): Promise<Response> {
   const dryRun = isDryRun(request.url);
   if (!dryRun && !hasValidToken(request)) {
-    return Response.json({ error: "envio real exige Authorization: Bearer <ALERTS_TOKEN>" }, { status: 401 });
+    return Response.json({ error: `envio real ${UNAUTHORIZED}` }, { status: 401 });
   }
 
   const alert = parseAlert(await request.json().catch(() => undefined));
@@ -60,4 +65,19 @@ export async function POST(request: Request): Promise<Response> {
     appUrl: appUrlFromEnv(),
   });
   return Response.json({ dryRun, ...result });
+}
+
+/**
+ * Apaga todos os inscritos de `whatsapp:subscribers` (ex.: os gravados antes do opt-in com `avisar`).
+ * Exige o mesmo token do envio real e não tem dry run.
+ */
+export async function DELETE(request: Request): Promise<Response> {
+  if (!hasValidToken(request)) return Response.json({ error: UNAUTHORIZED }, { status: 401 });
+  try {
+    await getSubscriberStore().clear();
+  } catch (error) {
+    console.error("[whatsapp] falha ao limpar inscritos", error instanceof Error ? error.message : "");
+    return Response.json({ cleared: false, error: "falha ao limpar whatsapp:subscribers no Redis" }, { status: 502 });
+  }
+  return Response.json({ cleared: true });
 }

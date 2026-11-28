@@ -24,7 +24,8 @@ const EVENT_KIND_LABEL = {
   viagem_nao_saiu: "Viagem não saiu",
   desvio: "Desvio",
   comboio: "Comboio",
-  buraco: "Via danificada",
+  // Na Trilha 1 (SMTR), "buraco" é intervalo longo entre ônibus da mesma linha, não buraco na via.
+  buraco: "Buraco na operação",
   interdicao: "Interdição",
 } as const satisfies Record<EventKind, string>;
 
@@ -42,7 +43,7 @@ function dedupeChatIds(ids: readonly string[]): string[] {
 
 /**
  * Resolve quem recebe um alerta proativo: se `explicit` veio no pedido, usa só essa lista;
- * senão, junta os chats fixos (`WAHA_ALERT_CHAT_IDS`) com todos que já falaram com o bot.
+ * senão, junta os chats fixos (`WAHA_ALERT_CHAT_IDS`) com os passageiros que mandaram `avisar`.
  */
 export async function resolveAlertRecipients(input: {
   explicit?: readonly string[];
@@ -50,18 +51,23 @@ export async function resolveAlertRecipients(input: {
   subscribers: Pick<SubscriberStore, "list">;
 }): Promise<string[]> {
   if (input.explicit !== undefined) return dedupeChatIds(input.explicit);
-  const autoSubscribed = await input.subscribers.list();
-  return dedupeChatIds([...input.envRecipients, ...autoSubscribed]);
+  const subscribed = await input.subscribers.list();
+  return dedupeChatIds([...input.envRecipients, ...subscribed]);
 }
 
-/** Monta o alerta de WhatsApp para uma decisão que publicou texto ao passageiro; `undefined` se nada foi publicado. */
+/**
+ * Monta o alerta de WhatsApp para uma decisão que publicou texto ao passageiro; `undefined` se nada foi publicado.
+ * Evento detectado no replay do GPS leva `[Replay AAAA-MM-DD]`, como a interdição em `events/service.ts`,
+ * para nunca parecer ao vivo.
+ */
 export function alertForEventRecord(record: EventRecord): ProactiveAlert | undefined {
   const message = record.decision?.finalText.trim();
   if (!message) return undefined;
-  const label = EVENT_KIND_LABEL[record.event.kind];
-  const line = record.event.line.trim();
-  const title = line ? `${label} — Linha ${line}` : label;
-  return { title, message };
+  const { event } = record;
+  const label = EVENT_KIND_LABEL[event.kind];
+  const line = event.line.trim();
+  const replay = event.detector === "manual" ? "" : `[Replay ${event.detectedAt.slice(0, 10)}] `;
+  return { title: `${replay}${line ? `${label} — Linha ${line}` : label}`, message };
 }
 
 export type DecisionAlertOutcome =

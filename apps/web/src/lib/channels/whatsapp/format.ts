@@ -113,8 +113,11 @@ function routesMessage(response: ChatResponse & { request: RouteRequest }, appUr
     blocks.push("⚠️ Simulado: bloqueios e riscos desta demonstração são dados de exemplo.");
   }
   blocks.push(`🗺️ Ver no mapa: ${mapLink(appUrl, request)}`);
+  blocks.push(OPT_IN_HINT);
   return blocks.join("\n\n");
 }
+
+const OPT_IN_HINT = "🔔 Alertas de interdição? Mande *avisar* (ou *parar* para sair).";
 
 const NEED_ORIGIN_TIP = "📍 Dica: no WhatsApp, toque no clipe → Localização para mandar onde você está.";
 const NOT_FOUND_TIP = "Exemplo: *de Copacabana para o Maracanã*.";
@@ -141,6 +144,14 @@ export const MEDIA_NOT_SUPPORTED =
   "Por enquanto eu só entendo texto e localização 📍. Escreva, por exemplo: *de Copacabana para o Maracanã*.";
 
 export const AGENT_FAILED = "Desculpa, tive um problema para montar sua rota agora. Tenta de novo em instantes 🙏";
+
+export const OPT_IN_CONFIRMED =
+  "🔔 Pronto! Você vai receber os alertas de mobilidade do koé (interdições e problemas nas linhas aprovados pela Prefeitura). Para sair, mande *parar* quando quiser.";
+
+export const OPT_OUT_CONFIRMED =
+  "🔕 Pronto, você não vai mais receber alertas de mobilidade do koé. Para voltar a receber, mande *avisar* quando quiser.";
+
+export const SUBSCRIPTION_FAILED = "Desculpa, não consegui atualizar seus alertas agora. Tenta de novo em instantes 🙏";
 
 export type ProactiveAlert = { title: string; message: string };
 

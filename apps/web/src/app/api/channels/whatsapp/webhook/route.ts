@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
     waha: dryRun ? undefined : wahaConfigFromEnv(),
     hmacKey: dryRun ? undefined : process.env.WAHA_WEBHOOK_HMAC_KEY?.trim() || undefined,
     isFirstDelivery: getMessageDeduper(),
-    rememberSubscriber: dryRun ? undefined : (chatId) => getSubscriberStore().add(chatId),
+    subscribers: dryRun ? undefined : getSubscriberStore(),
     // O dry run é público: além do passageiro, limita também por IP.
     allow: async (userId) => {
       const checks = [allowRequest(store, `user:whatsapp:${userId}`)];

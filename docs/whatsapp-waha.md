@@ -10,9 +10,9 @@ O webhook chama `handleChatMessage` (o mesmo do `POST /api/chat`, contrato `Chat
 - **Pin de localização:** vira `location` e serve de origem ("Sua localização"). Pode mandar antes ou depois do destino.
 - **Áudio, foto, figurinha:** resposta educada dizendo que só entende texto e localização.
 - **Grupos, status, canais e mensagens do próprio bot:** ignorados.
-- **Resposta:** cada `status` vira texto de WhatsApp. Em `routes`, as 3 rotas ranqueadas (a mesma rota que ganha duas categorias aparece uma vez) com tempo, tarifa e motivos, os bloqueios desviados, o aviso `Simulado` quando os sinais são de exemplo (`sources.signals === "stub"`) e o link do mapa interativo (`/?from=...&to=...&fromName=...&toName=...`). Em `need_origin`, uma dica de como mandar o pin; em `not_found`, um exemplo de pedido.
+- **Resposta:** cada `status` vira texto de WhatsApp. Em `routes`, as 3 rotas ranqueadas (a mesma rota que ganha duas categorias aparece uma vez) com tempo, tarifa e motivos, os bloqueios desviados, o aviso `Simulado` quando os sinais são de exemplo (`sources.signals === "stub"`), o link do mapa interativo (`/?from=...&to=...&fromName=...&toName=...`) e uma linha oferecendo os alertas (`avisar`/`parar`). Em `need_origin`, uma dica de como mandar o pin; em `not_found`, um exemplo de pedido.
 - **Reentrega do WAHA:** o id da mensagem é gravado no Upstash com `SET whatsapp:msg:<id> 1 EX 86400 NX`; a mesma mensagem não é respondida duas vezes, nem por instâncias diferentes. Sem `KV_REST_API_URL`/`KV_REST_API_TOKEN`, ou se o Redis falhar, a checagem cai para a memória da instância (no pior caso responde duas vezes; nunca deixa de responder).
-- **Inscrição automática para alertas proativos:** toda mensagem real de um passageiro (fora de `?dryRun=1`, grupos, canais e mensagens do próprio bot) grava o `chatId` no conjunto `whatsapp:subscribers` no Upstash Redis (com fallback em memória). Quando o gestor aprova/ajusta um evento em `POST /api/events/[id]/decision` (ou chama `POST /api/channels/whatsapp/alerts` sem `chatIds`), o alerta vai para a união de `WAHA_ALERT_CHAT_IDS` + `whatsapp:subscribers`, em background (`after()`), sem bloquear a decisão se o WAHA falhar.
+- **Alertas proativos só com opt-in:** pedir rota não inscreve ninguém. O passageiro manda `avisar` (sozinho na mensagem; aceita maiúsculas, `/avisar` e `avisar!`) e o `chatId` entra no conjunto `whatsapp:subscribers` no Upstash Redis (com fallback em memória); `parar` tira. Uma frase que só contém a palavra ("pode me avisar quando...") segue para o roteamento. No `?dryRun=1` o bot responde a confirmação mas não grava nada. Se o Redis falhar no `parar`, o bot pede para tentar de novo em vez de confirmar. Quando o gestor aprova/ajusta um evento em `POST /api/events/[id]/decision` (ou chama `POST /api/channels/whatsapp/alerts` sem `chatIds`), o alerta vai para a união de `WAHA_ALERT_CHAT_IDS` + `whatsapp:subscribers`, em background (`after()`), sem bloquear a decisão se o WAHA falhar. Evento detectado no replay do GPS chega com o título prefixado por `[Replay AAAA-MM-DD]`.
 - **Limite:** 10 mensagens por minuto por passageiro (o mesmo `allowRequest` do `/api/chat`). Acima disso o bot não responde, para não entrar em loop com outro robô. No dry run, que é público, também vale 10 por minuto por IP e a resposta é `429`.
 - **Dry run (`?dryRun=1`):** não chama o WAHA nem confere HMAC; devolve no corpo `replies` (o texto que iria para o WhatsApp) e `chat` (`status` e `sources`). Repetir o mesmo evento responde de novo.
 
@@ -100,7 +100,7 @@ No vercel.com pelo celular: **Project → Settings → Environment Variables**, 
 | `WAHA_SESSION` | `default` |
 | `WAHA_WEBHOOK_HMAC_KEY` | mesma `HMAC_KEY` do `WHATSAPP_HOOK_HMAC_KEY` |
 | `WAHA_ALERT_CHAT_IDS` | chats que recebem alertas, separados por vírgula (ex.: `5521999999999@c.us`) |
-| `ALERTS_TOKEN` | segredo exigido para enviar alertas reais |
+| `ALERTS_TOKEN` | segredo exigido para enviar alertas reais e limpar inscritos (o `GESTOR_TOKEN` também vale) |
 | `PUBLIC_APP_URL` | opcional; padrão `https://hackathon-builders-day.vercel.app` |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | já criadas pela integração Upstash; o webhook usa para a conversa, o limite e o dedupe |
 
@@ -124,6 +124,14 @@ curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/we
 curl -X POST 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/alerts?dryRun=1' \
   -H 'Authorization: Bearer <ALERTS_TOKEN>' -H 'Content-Type: application/json' \
   -d '{"title":"Interdição","message":"Av. Brasil fechada sentido Centro"}'
+```
+
+5. Limpar todos os inscritos (ex.: os gravados antes do opt-in; não tem dry run):
+
+```bash
+curl -X DELETE 'https://hackathon-builders-day.vercel.app/api/channels/whatsapp/alerts' \
+  -H 'Authorization: Bearer <ALERTS_TOKEN ou GESTOR_TOKEN>'
+# {"cleared":true}
 ```
 
 Sem terminal no celular, cole esses requests num cliente HTTP web como hoppscotch.io **(não testado no celular; se der erro de CORS, ative o proxy do Hoppscotch)**, ou peça a alguém do time com notebook.
