@@ -1,5 +1,11 @@
-import { alertRecipientsFromEnv, type ProactiveAlert, sendProactiveAlert } from "@/lib/channels/whatsapp/alerts";
+import {
+  alertRecipientsFromEnv,
+  type ProactiveAlert,
+  resolveAlertRecipients,
+  sendProactiveAlert,
+} from "@/lib/channels/whatsapp/alerts";
 import { appUrlFromEnv, isDryRun } from "@/lib/channels/whatsapp/env";
+import { getSubscriberStore } from "@/lib/channels/whatsapp/subscribers";
 import { secretsMatch, wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 
 export const runtime = "nodejs";
@@ -43,9 +49,14 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "WAHA_BASE_URL e WAHA_API_KEY não configurados" }, { status: 503 });
   }
 
+  const recipients = await resolveAlertRecipients({
+    explicit: alert.chatIds,
+    envRecipients: alertRecipientsFromEnv(),
+    subscribers: getSubscriberStore(),
+  });
   const result = await sendProactiveAlert(alert, {
     waha,
-    recipients: alert.chatIds ?? alertRecipientsFromEnv(),
+    recipients,
     appUrl: appUrlFromEnv(),
   });
   return Response.json({ dryRun, ...result });
