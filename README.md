@@ -6,7 +6,7 @@ Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ô
 
 ## Identificação
 
-- **Nome do time:** _a definir_
+- **Nome do time:** Liga IMPACT
 - **Trilha:** Prefeitura do Rio (Trilha 1, Monitor Inteligente da Mobilidade)
 - **Integrantes:**
   - Mateus (`@Mateus-AO`): setup Next.js e TypeScript, agente de IA, API, mapa interativo, webhook WAHA e deploy (`apps/web/src/app/api`, `apps/web/src/lib/chat`, `apps/web/src/domain`)
