@@ -8,8 +8,10 @@ import {
   formatRioClock,
   initialDecisionDraft,
   localInputToRioIso,
+  nearestPlace,
   previewFinalText,
   replaySteps,
+  sortQueue,
   toRioIso,
   triageSource,
   type DecisionDraft,
@@ -93,6 +95,12 @@ describe("previewFinalText segue a tabela do README", () => {
 });
 
 describe("buildDecisionBody", () => {
+  it("nenhuma decisão nasce marcada e registrar sem escolher volta erro", () => {
+    const r = record();
+    expect(initialDecisionDraft(r).verdict).toBeNull();
+    expect(buildDecisionBody(r, initialDecisionDraft(r), "Ana")).toEqual({ ok: false, error: "Escolha uma decisão" });
+  });
+
   it("aceitar manda só verdict e operator", () => {
     const r = record();
     expect(buildDecisionBody(r, draft(r, { verdict: "aceitou", text: "ignorado" }), " Ana ")).toEqual({
@@ -146,11 +154,56 @@ describe("buildDecisionBody", () => {
 
   it("rejeitar uma recomendação nao_avisar pode publicar texto próprio", () => {
     const r = record({ recommendation: "nao_avisar" });
-    expect(initialDecisionDraft(r).verdict).toBe("aceitou");
     expect(buildDecisionBody(r, draft(r, { verdict: "rejeitou", text: "Avisar mesmo assim" }), "Ana")).toEqual({
       ok: true,
       body: { verdict: "rejeitou", operator: "Ana", text: "Avisar mesmo assim" },
     });
+  });
+});
+
+describe("sortQueue", () => {
+  const rec = (id: string, recommendation: "avisar" | "nao_avisar", confidence: number, decidedAt?: string): EventRecord => {
+    const r = record({ recommendation });
+    return {
+      ...r,
+      event: { ...r.event, id, confidence },
+      ...(decidedAt && { decision: { verdict: "aceitou" as const, operator: "Ana", decidedAt, finalText: "" } }),
+    };
+  };
+
+  it("pendentes primeiro; IA avisar antes de não avisar; depois maior confiança", () => {
+    const queue = [
+      rec("decidido-velho", "avisar", 0.99, "2026-11-28T10:00:00Z"),
+      rec("nao-avisar-93", "nao_avisar", 0.93),
+      rec("avisar-67", "avisar", 0.67),
+      rec("avisar-80", "avisar", 0.8),
+      rec("decidido-novo", "nao_avisar", 0.5, "2026-11-28T12:00:00Z"),
+      rec("nao-avisar-69", "nao_avisar", 0.69),
+    ];
+    expect(sortQueue(queue).map((r) => r.event.id)).toEqual([
+      "avisar-80", "avisar-67", "nao-avisar-93", "nao-avisar-69", "decidido-novo", "decidido-velho",
+    ]);
+  });
+
+  it("não altera a lista recebida", () => {
+    const queue = [rec("b", "nao_avisar", 0.9), rec("a", "avisar", 0.1)];
+    sortQueue(queue);
+    expect(queue.map((r) => r.event.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("nearestPlace", () => {
+  const places = [
+    { name: "Copacabana", location: { lat: -22.9667, lng: -43.1867 } },
+    { name: "Lapa", location: { lat: -22.9139, lng: -43.185 } },
+  ];
+
+  it("acha o lugar mais próximo dentro do limite", () => {
+    expect(nearestPlace(places, { lat: -22.9711, lng: -43.1822 }, 1500)?.place.name).toBe("Copacabana");
+  });
+
+  it("não inventa lugar quando nada está perto", () => {
+    expect(nearestPlace(places, { lat: -22.9711, lng: -43.1822 }, 100)).toBeUndefined();
   });
 });
 

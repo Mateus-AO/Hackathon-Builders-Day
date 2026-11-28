@@ -127,6 +127,54 @@ export function previewFinalText(input: {
   }
 }
 
+/**
+ * Ordem da fila: pendentes antes dos decididos; entre os pendentes, quem a IA manda avisar vem primeiro
+ * e, dentro de cada grupo, a maior confiança do evento. Decididos: o mais recente primeiro.
+ * Não muda o array recebido.
+ */
+export function sortQueue(records: readonly EventRecord[]): EventRecord[] {
+  const rank = (r: EventRecord) => (r.triage.recommendation === "avisar" ? 0 : 1);
+  return [...records].sort((a, b) => {
+    if (a.decision && b.decision) return Date.parse(b.decision.decidedAt) - Date.parse(a.decision.decidedAt) || a.event.id.localeCompare(b.event.id);
+    if (a.decision || b.decision) return a.decision ? 1 : -1;
+    return rank(a) - rank(b) || b.event.confidence - a.event.confidence || a.event.id.localeCompare(b.event.id);
+  });
+}
+
+const EARTH_RADIUS_M = 6_371_000;
+/** Distância em metros entre dois pontos (haversine). */
+export function distanceMeters(a: LatLng, b: LatLng): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** O lugar conhecido mais próximo do ponto, se estiver a até `maxMeters`; senão `undefined`. */
+export function nearestPlace<P extends { location: LatLng }>(places: readonly P[], point: LatLng, maxMeters: number): { place: P; meters: number } | undefined {
+  let best: { place: P; meters: number } | undefined;
+  for (const place of places) {
+    const meters = distanceMeters(place.location, point);
+    if (meters <= maxMeters && (!best || meters < best.meters)) best = { place, meters };
+  }
+  return best;
+}
+
+/** Link do OpenStreetMap centrado no ponto. */
+export const mapUrl = ({ lat, lng }: LatLng) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+
+/** Cabeçalhos dos CSVs da Trilha 1 em português legível (o arquivo baixado mantém os nomes originais). */
+export const CSV_COLUMN_LABEL: Record<string, string> = {
+  id_evento: "Evento",
+  tipo: "Tipo",
+  servico: "Linha",
+  confianca: "Confiança",
+  modelo_detector: "Detector",
+  recomendacao: "IA recomendou",
+  decisao_humana: "Decisão",
+  operador: "Operador",
+  texto_final: "Aviso publicado",
+};
+
 export type ClosureDraft = {
   radiusMeters: string;
   modes: SegmentMode[];
@@ -137,7 +185,8 @@ export type ClosureDraft = {
 };
 
 export type DecisionDraft = {
-  verdict: HumanVerdict;
+  /** `null` até o operador clicar: nenhuma decisão nasce marcada. */
+  verdict: HumanVerdict | null;
   text: string;
   withClosure: boolean;
   closure: ClosureDraft;
@@ -154,7 +203,7 @@ export type Built<T> = { ok: true; body: T } | { ok: false; error: string };
 
 export function initialDecisionDraft(record: EventRecord): DecisionDraft {
   return {
-    verdict: "aceitou",
+    verdict: null,
     text: "",
     withClosure: false,
     closure: {
@@ -191,16 +240,18 @@ function parseRadius(value: string): Built<number> {
 export function buildDecisionBody(record: EventRecord, draft: DecisionDraft, operator: string): Built<DecisionBody> {
   const name = operator.trim();
   if (!name) return { ok: false, error: "Informe o nome do operador." };
+  const { verdict } = draft;
+  if (!verdict) return { ok: false, error: "Escolha uma decisão" };
   const text = draft.text.trim();
-  if (draft.verdict === "ajustou" && !text) return { ok: false, error: "Ajustar exige o texto do aviso." };
+  if (verdict === "ajustou" && !text) return { ok: false, error: "Ajustar exige o texto do aviso." };
 
-  const body: DecisionBody = { verdict: draft.verdict, operator: name.slice(0, 60) };
-  const sendsText = draft.verdict === "ajustou" || (draft.verdict === "rejeitou" && record.triage.recommendation === "nao_avisar");
+  const body: DecisionBody = { verdict, operator: name.slice(0, 60) };
+  const sendsText = verdict === "ajustou" || (verdict === "rejeitou" && record.triage.recommendation === "nao_avisar");
   if (sendsText && text) body.text = text.slice(0, 240);
 
   if (draft.withClosure) {
     const published = previewFinalText({
-      verdict: draft.verdict,
+      verdict,
       recommendation: record.triage.recommendation,
       suggestedText: record.triage.suggestedText,
       description: record.event.description,
