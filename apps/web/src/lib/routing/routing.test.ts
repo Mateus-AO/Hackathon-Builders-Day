@@ -151,15 +151,120 @@ describe("GTFS parser and synthetic multi-criteria routing", () => {
     // No returned route may use the blocked Express Bus 2000.
     for (const route of result.routes) {
       expect(route.segments.some((s) => s.mode === "bus" && s.line === "2000")).toBe(false);
-      expect(route.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(true);
     }
 
-    // With Express Bus blocked, Metrô L1 becomes the fastest option.
+    // With Express Bus blocked, Metrô L1 becomes the fastest option and reports the detour.
     const fastest = result.routes.find((r) => r.category === "fastest")!;
+    const cheapest = result.routes.find((r) => r.category === "cheapest")!;
+    const safest = result.routes.find((r) => r.category === "safest")!;
     expect(fastest.segments.some((s) => s.mode === "metro")).toBe(true);
+    expect(fastest.reasons).toContain("Desvia de interdição: Simulado: corredor expresso interditado");
+    // Cheapest (Bus 100) and safest (Metrô L1) never wanted Express Bus 2000 and must not claim its detour.
+    expect(cheapest.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
+    expect(safest.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
   });
 
-  it("repeats the same route id when one route wins multiple categories", async () => {
+  it("attributes closure detours only to disrupted categories and never drops reasons after the 2nd", async () => {
+    // Coordinates in Ipanema (far from RIO_SAMPLE_ZONES) so only the 3 operator closures apply.
+    const multiOrigin = { location: { lat: -22.984, lng: -43.22 }, name: "Origem" };
+    const multiDestination = { location: { lat: -22.984, lng: -43.19 }, name: "Destino" };
+    const multiCorridorGtfs = {
+      stops: [
+        "stop_id,stop_name,stop_lat,stop_lon",
+        "S_ORIG,Origem,-22.9840,-43.2200",
+        "S_B1,Corredor 1,-22.9760,-43.2050",
+        "S_B2,Corredor 2,-22.9800,-43.2050",
+        "S_B3,Corredor 3,-22.9840,-43.2050",
+        "S_METRO,Estação Metrô,-22.9900,-43.2050",
+        "S_DEST,Destino,-22.9840,-43.1900",
+      ].join("\n"),
+      routes: [
+        "route_id,agency_id,route_short_name,route_long_name,route_type",
+        "R_B1,22002,101,Ônibus 101,700",
+        "R_B2,22002,102,Ônibus 102,700",
+        "R_B3,22002,103,Ônibus 103,700",
+        "R_METRO,METRO,Metrô L1,Linha 1,1",
+      ].join("\n"),
+      trips: [
+        "trip_id,route_id,service_id,direction_id",
+        "T_B1,R_B1,S_REG,0",
+        "T_B2,R_B2,S_REG,0",
+        "T_B3,R_B3,S_REG,0",
+        "T_METRO,R_METRO,S_REG,0",
+      ].join("\n"),
+      stopTimes: [
+        "trip_id,stop_sequence,stop_id,arrival_time,departure_time",
+        "T_B1,0,S_ORIG,10:00:00,10:00:00",
+        "T_B1,1,S_B1,10:02:00,10:02:00",
+        "T_B1,2,S_DEST,10:04:00,10:04:00",
+        "T_B2,0,S_ORIG,10:00:00,10:00:00",
+        "T_B2,1,S_B2,10:03:00,10:03:00",
+        "T_B2,2,S_DEST,10:06:00,10:06:00",
+        "T_B3,0,S_ORIG,10:00:00,10:00:00",
+        "T_B3,1,S_B3,10:04:00,10:04:00",
+        "T_B3,2,S_DEST,10:08:00,10:08:00",
+        "T_METRO,0,S_ORIG,10:00:00,10:00:00",
+        "T_METRO,1,S_METRO,10:06:00,10:06:00",
+        "T_METRO,2,S_DEST,10:12:00,10:12:00",
+      ].join("\n"),
+      frequencies: [
+        "trip_id,start_time,end_time,headway_secs",
+        "T_B1,06:00:00,22:00:00,240",
+        "T_B2,06:00:00,22:00:00,240",
+        "T_B3,06:00:00,22:00:00,240",
+        "T_METRO,06:00:00,22:00:00,240",
+      ].join("\n"),
+      fareAttributes: [
+        "fare_id,price,currency_type",
+        "F_B1,16.00,BRL",
+        "F_B2,15.00,BRL",
+        "F_B3,14.00,BRL",
+        "F_METRO,7.50,BRL",
+      ].join("\n"),
+      fareRules: [
+        "fare_id,route_id",
+        "F_B1,R_B1",
+        "F_B2,R_B2",
+        "F_B3,R_B3",
+        "F_METRO,R_METRO",
+      ].join("\n"),
+    };
+
+    const multiGraph = loadTransitGraph(buildDatasetFromGtfs(multiCorridorGtfs, "multi-closure-test"), {
+      transferRadiusMeters: 50,
+    });
+    const store = createMemoryClosureStore();
+    await store.add({ kind: "operator", reason: "Interdição corredor 1", modes: ["bus"], stopIds: ["S_B1"] });
+    await store.add({ kind: "operator", reason: "Interdição corredor 2", modes: ["bus"], stopIds: ["S_B2"] });
+    await store.add({ kind: "operator", reason: "Interdição corredor 3", modes: ["bus"], stopIds: ["S_B3"] });
+
+    const result = await planRoutesDetailed(
+      { origin: multiOrigin, destination: multiDestination, departAt },
+      { graph: multiGraph, signalProvider: createTransitSignalProvider({}, store) },
+    );
+
+    const fastest = result.routes.find((r) => r.category === "fastest")!;
+    const cheapest = result.routes.find((r) => r.category === "cheapest")!;
+    const safest = result.routes.find((r) => r.category === "safest")!;
+
+    // Fastest tried corridors 1 -> 2 -> 3 across iterations before falling back to Metrô L1; all 3 reasons must appear.
+    expect(fastest.segments.some((s) => s.mode === "metro")).toBe(true);
+    expect(fastest.reasons).toContain("Desvia de interdição: Interdição corredor 1");
+    expect(fastest.reasons).toContain("Desvia de interdição: Interdição corredor 2");
+    expect(fastest.reasons).toContain("Desvia de interdição: Interdição corredor 3");
+
+    // Cheapest and safest always chose Metrô L1 directly and must not falsely report bus corridor detours.
+    expect(cheapest.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
+    expect(safest.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
+
+    // Map metadata still keeps all discovered avoided closures across the request.
+    const allClosureReasons = new Set(result.avoidedClosures.flatMap((c) => c.reasons));
+    expect(allClosureReasons).toEqual(
+      new Set(["Interdição corredor 1", "Interdição corredor 2", "Interdição corredor 3"]),
+    );
+  });
+
+  it("repeats the same route id when one route wins multiple categories and isolates detour reasons per category", async () => {
     const provider = createStubTransitSignalProvider([
       {
         center: { lat: -22.905, lng: -43.185 },
@@ -183,6 +288,16 @@ describe("GTFS parser and synthetic multi-criteria routing", () => {
     expect(routes.map((r) => r.category)).toEqual(["safest", "fastest", "cheapest"]);
     expect(new Set(routes.map((r) => r.id)).size).toBe(1);
     expect(routes[0]?.segments.some((s) => s.mode === "metro")).toBe(true);
+
+    const safest = routes.find((r) => r.category === "safest")!;
+    const fastest = routes.find((r) => r.category === "fastest")!;
+    const cheapest = routes.find((r) => r.category === "cheapest")!;
+
+    expect(fastest.reasons).toContain("Desvia de interdição: Simulado: bloqueio A");
+    expect(fastest.reasons).not.toContain("Desvia de interdição: Simulado: bloqueio B");
+    expect(cheapest.reasons).toContain("Desvia de interdição: Simulado: bloqueio B");
+    expect(cheapest.reasons).not.toContain("Desvia de interdição: Simulado: bloqueio A");
+    expect(safest.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
   });
 });
 
@@ -218,8 +333,13 @@ describe("Gestor Público closure approval reroutes the next request", () => {
     expect(during.avoidedClosures.every((avoided) => avoided.reasons.includes(reason))).toBe(true);
     for (const route of during.routes) {
       expect(route.segments.some(touchesExpressStop)).toBe(false);
-      expect(route.reasons).toContain(`Desvia de interdição: ${reason}`);
     }
+    const fastestDuring = during.routes.find((r) => r.category === "fastest")!;
+    const cheapestDuring = during.routes.find((r) => r.category === "cheapest")!;
+    const safestDuring = during.routes.find((r) => r.category === "safest")!;
+    expect(fastestDuring.reasons).toContain(`Desvia de interdição: ${reason}`);
+    expect(cheapestDuring.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
+    expect(safestDuring.reasons.some((r) => r.includes("Desvia de interdição"))).toBe(false);
     expect(fastestLines(during.routes)).toEqual(["Metrô L1", "Metrô L1"]);
 
     expect(await store.remove(closure.id)).toBe(true);

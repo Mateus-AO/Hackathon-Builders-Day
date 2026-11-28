@@ -11,6 +11,7 @@ import { midpoint } from "./geo";
 import { getDefaultRioGraph } from "./gtfs";
 import {
   type EvaluatedCandidate,
+  type SearchProfile,
   evaluateCandidateSegments,
   findRouteForProfile,
 } from "./search";
@@ -56,44 +57,46 @@ function orderedCategories(preferences?: readonly RankCategory[]): RankCategory[
   return result;
 }
 
+function railBonus(c: EvaluatedCandidate): number {
+  return c.modes.includes("metro") ? 0 : c.modes.includes("vlt") ? 1 : 2;
+}
+
+function compareForCategory(
+  a: EvaluatedCandidate,
+  b: EvaluatedCandidate,
+  category: RankCategory,
+): number {
+  if (category === "fastest") {
+    return (
+      a.route.durationSeconds - b.route.durationSeconds ||
+      a.route.fareCents - b.route.fareCents ||
+      a.maxRiskScore - b.maxRiskScore
+    );
+  }
+
+  if (category === "cheapest") {
+    return (
+      a.route.fareCents - b.route.fareCents ||
+      a.route.durationSeconds - b.route.durationSeconds ||
+      a.maxRiskScore - b.maxRiskScore
+    );
+  }
+
+  // safest: lowest maximum risk score, then lowest weighted risk exposure, then rail preference, then time.
+  return (
+    a.maxRiskScore - b.maxRiskScore ||
+    a.weightedRiskScore - b.weightedRiskScore ||
+    railBonus(a) - railBonus(b) ||
+    a.route.durationSeconds - b.route.durationSeconds
+  );
+}
+
 function pickBestForCategory(
   candidates: readonly EvaluatedCandidate[],
   category: RankCategory,
 ): EvaluatedCandidate | undefined {
   if (candidates.length === 0) return undefined;
-  const sorted = [...candidates];
-
-  if (category === "fastest") {
-    sorted.sort(
-      (a, b) =>
-        a.route.durationSeconds - b.route.durationSeconds ||
-        a.route.fareCents - b.route.fareCents ||
-        a.maxRiskScore - b.maxRiskScore,
-    );
-    return sorted[0];
-  }
-
-  if (category === "cheapest") {
-    sorted.sort(
-      (a, b) =>
-        a.route.fareCents - b.route.fareCents ||
-        a.route.durationSeconds - b.route.durationSeconds ||
-        a.maxRiskScore - b.maxRiskScore,
-    );
-    return sorted[0];
-  }
-
-  // safest: lowest maximum risk score, then lowest weighted risk exposure, then rail preference, then time.
-  const railBonus = (c: EvaluatedCandidate) =>
-    c.modes.includes("metro") ? 0 : c.modes.includes("vlt") ? 1 : 2;
-  sorted.sort(
-    (a, b) =>
-      a.maxRiskScore - b.maxRiskScore ||
-      a.weightedRiskScore - b.weightedRiskScore ||
-      railBonus(a) - railBonus(b) ||
-      a.route.durationSeconds - b.route.durationSeconds,
-  );
-  return sorted[0];
+  return [...candidates].sort((a, b) => compareForCategory(a, b, category))[0];
 }
 
 function buildReasons(
@@ -123,12 +126,14 @@ function buildReasons(
     reasons.push(`Opção mais segura (${riskNote}) via ${lineSummary}.`);
   }
 
-  // Highlight avoided closures discovered during routing.
+  // Highlight avoided closures that actually disrupted this route category.
   const closureReasonSet = new Set<string>();
   for (const closure of avoidedClosures) {
-    for (const r of closure.reasons) closureReasonSet.add(r);
+    for (const r of closure.reasons) {
+      if (r.trim().length > 0) closureReasonSet.add(r);
+    }
   }
-  for (const closureReason of [...closureReasonSet].slice(0, 2)) {
+  for (const closureReason of closureReasonSet) {
     reasons.push(`Desvia de interdição: ${closureReason}`);
   }
 
@@ -185,6 +190,13 @@ export async function planRoutesDetailed(
   const blockedIds = new Set<string>();
   const avoidedClosuresById = new Map<string, AvoidedClosure>();
   const candidatePool = new Map<string, RouteSegment[]>();
+  const blockedCandidatePool = new Map<string, RouteSegment[]>();
+  const blockedKeysByProfile: Record<SearchProfile, Set<string>> = {
+    fastest: new Set(),
+    cheapest: new Set(),
+    safest: new Set(),
+    alternative: new Set(),
+  };
 
   for (let iteration = 0; iteration < MAX_SIGNAL_ITERATIONS; iteration++) {
     const baseParams = {
@@ -214,8 +226,14 @@ export async function planRoutesDetailed(
           })
         : undefined;
 
-    const roundCandidates = [fastestSegments, cheapestSegments, safestSegments, altSegments].filter(
-      (segs): segs is RouteSegment[] => segs !== undefined && segs.length > 0,
+    const profileCandidates: ReadonlyArray<readonly [SearchProfile, RouteSegment[] | undefined]> = [
+      ["fastest", fastestSegments],
+      ["cheapest", cheapestSegments],
+      ["safest", safestSegments],
+      ["alternative", altSegments],
+    ];
+    const roundCandidates = profileCandidates.flatMap(([, segs]) =>
+      segs !== undefined && segs.length > 0 ? [segs] : [],
     );
 
     if (roundCandidates.length === 0) {
@@ -259,12 +277,16 @@ export async function planRoutesDetailed(
       }
     }
 
-    for (const segs of roundCandidates) {
-      if (!hasBlockedSegment(segs, blockedIds)) {
-        const key = segs.map((s) => s.id).join("|");
-        if (!candidatePool.has(key)) {
-          candidatePool.set(key, segs);
+    for (const [profile, segs] of profileCandidates) {
+      if (!segs || segs.length === 0) continue;
+      const key = segs.map((s) => s.id).join("|");
+      if (hasBlockedSegment(segs, blockedIds)) {
+        blockedKeysByProfile[profile].add(key);
+        if (!blockedCandidatePool.has(key)) {
+          blockedCandidatePool.set(key, segs);
         }
+      } else if (!candidatePool.has(key)) {
+        candidatePool.set(key, segs);
       }
     }
 
@@ -290,16 +312,53 @@ export async function planRoutesDetailed(
     };
   }
 
+  const evaluatedBlocked: ReadonlyArray<{
+    readonly key: string;
+    readonly candidate: EvaluatedCandidate;
+    readonly closures: readonly AvoidedClosure[];
+  }> = [...blockedCandidatePool.entries()].map(([key, segs]) => {
+    const closures: AvoidedClosure[] = [];
+    for (const seg of segs) {
+      const closure = avoidedClosuresById.get(seg.id);
+      if (closure) closures.push(closure);
+    }
+    return {
+      key,
+      candidate: evaluateCandidateSegments(segs, knownSignals, graph),
+      closures,
+    };
+  });
+
   const categories = orderedCategories(request.preferences);
   const routes: RankedRoute[] = [];
 
   for (const category of categories) {
     const winner = pickBestForCategory(evaluated, category);
     if (!winner) continue;
+
+    // Only attribute closures from blocked candidates that would have won (or tied as disrupted) for this category.
+    const categoryClosuresById = new Map<string, AvoidedClosure>();
+    for (const blocked of evaluatedBlocked) {
+      const cmp = compareForCategory(blocked.candidate, winner, category);
+      if (cmp < 0 || (cmp === 0 && blockedKeysByProfile[category].has(blocked.key))) {
+        for (const closure of blocked.closures) {
+          if (!categoryClosuresById.has(closure.segmentId)) {
+            categoryClosuresById.set(closure.segmentId, closure);
+          }
+        }
+      }
+    }
+
     routes.push({
       ...winner.route,
       category,
-      reasons: buildReasons(winner, category, evaluated, avoidedClosures, signalProvider.source),
+      reasons: buildReasons(
+        winner,
+        category,
+        evaluated,
+        [...categoryClosuresById.values()],
+        signalProvider.source,
+      ),
     });
   }
 

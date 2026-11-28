@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { NewClosure } from "@/domain/types";
 import { createMemoryClosureStore } from "./closure-store";
+import {
+  closureSignal,
+  createClosure,
+  filterActiveOrUpcoming,
+  isActiveAt,
+  isExpiredAt,
+} from "./closures";
 import { createTransitSignalProvider, MODEL_UNAVAILABLE_REASON } from "./index";
 import { vehicleSegment } from "./test-segments";
 
@@ -83,5 +90,71 @@ describe("TransitSignalProvider with closures", () => {
     expect(signals.get("ipanema")?.blocked).toBe(true);
     expect(signals.get("ipanema")?.reasons).toContain(visconde.reason);
     expect(signals.get("lagoa")).toEqual({ blocked: false, reasons: [MODEL_UNAVAILABLE_REASON] });
+  });
+});
+
+describe("closure time-window and expiry helpers", () => {
+  const now = "2026-11-28T14:00:00-03:00";
+
+  it("distinguishes active, upcoming, indefinite, and expired closures", () => {
+    const indefinite = createClosure(visconde);
+    const active = createClosure({
+      ...visconde,
+      kind: "planned",
+      startsAt: "2026-11-28T13:00:00-03:00",
+      endsAt: "2026-11-28T15:00:00-03:00",
+    });
+    const upcoming = createClosure({
+      ...visconde,
+      kind: "planned",
+      startsAt: "2026-11-28T16:00:00-03:00",
+      endsAt: "2026-11-28T18:00:00-03:00",
+    });
+    const expiredPast = createClosure({
+      ...visconde,
+      kind: "planned",
+      startsAt: "2026-11-28T10:00:00-03:00",
+      endsAt: "2026-11-28T12:00:00-03:00",
+    });
+    const expiredExactBoundary = createClosure({
+      ...visconde,
+      kind: "planned",
+      startsAt: "2026-11-28T12:00:00-03:00",
+      endsAt: "2026-11-28T17:00:00Z", // 14:00-03:00 exact exclusive boundary
+    });
+
+    expect(isActiveAt(indefinite, now)).toBe(true);
+    expect(isActiveAt(active, now)).toBe(true);
+    expect(isActiveAt(upcoming, now)).toBe(false);
+    expect(isActiveAt(expiredPast, now)).toBe(false);
+    expect(isActiveAt(expiredExactBoundary, now)).toBe(false);
+
+    expect(isExpiredAt(indefinite, now)).toBe(false);
+    expect(isExpiredAt(active, now)).toBe(false);
+    expect(isExpiredAt(upcoming, now)).toBe(false);
+    expect(isExpiredAt(expiredPast, now)).toBe(true);
+    expect(isExpiredAt(expiredExactBoundary, now)).toBe(true);
+
+    const visible = filterActiveOrUpcoming(
+      [indefinite, active, upcoming, expiredPast, expiredExactBoundary],
+      now,
+    );
+    expect(visible.map((c) => c.id)).toEqual([indefinite.id, active.id, upcoming.id]);
+  });
+
+  it("handles invalid timestamps safely without throwing or falsely blocking", () => {
+    const indefinite = createClosure(visconde);
+    const badStart = createClosure({ ...visconde, startsAt: "not-a-date" });
+    const badEnd = createClosure({ ...visconde, endsAt: "not-a-date" });
+
+    expect(isActiveAt(indefinite, "not-a-date")).toBe(false);
+    expect(isActiveAt(badStart, now)).toBe(false);
+    expect(isActiveAt(badEnd, now)).toBe(false);
+    expect(closureSignal(indefinite, ipanema, "not-a-date")).toBeUndefined();
+    expect(closureSignal(badStart, ipanema, now)).toBeUndefined();
+    expect(closureSignal(badEnd, ipanema, now)).toBeUndefined();
+
+    expect(isExpiredAt(badEnd, now)).toBe(false);
+    expect(isExpiredAt(indefinite, "not-a-date")).toBe(false);
   });
 });
