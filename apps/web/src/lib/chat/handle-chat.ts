@@ -1,6 +1,7 @@
 import type { AgentSource, ChatRequest, ChatResponse, ChatStatus, Place, RouteRequest } from "@/domain/types";
 import { planRoutesDetailed, type RoutingResult } from "@/lib/routing";
 import { AgentChain, type ChainLink } from "./agent/chain";
+import { getDefaultGeocoder, type PlaceGeocoder } from "./geocode";
 import { isInRio, lookupPlace } from "./places";
 import { toPlainText, type Draft, type PlaceMention } from "./schema";
 import type { ChatStore } from "./store";
@@ -9,6 +10,7 @@ export type ChatDeps = {
   store: ChatStore;
   links: readonly ChainLink[];
   planRoutes?: (request: RouteRequest) => Promise<RoutingResult>;
+  geocodePlace?: PlaceGeocoder;
   now?: () => Date;
   log?: (line: string) => void;
   /** Origem dos sinais para respostas sem rota; nas com rota vale a do roteamento. */
@@ -23,12 +25,18 @@ function rioNow(now: Date): string {
 type Resolved = { place: Place } | { missing: string };
 
 /**
- * Dicionário primeiro; a coordenada do modelo só entra se o nome não estiver
- * no dicionário e cair dentro do município do Rio.
+ * Dicionário local primeiro (0 ms); depois geocoding restrito ao Rio; por fim a
+ * coordenada sugerida pelo modelo, se cair dentro do município.
  */
-function resolve(mention: PlaceMention): Resolved {
+async function resolve(mention: PlaceMention, geocodePlace: PlaceGeocoder, log: (line: string) => void): Promise<Resolved> {
   const known = lookupPlace(mention.name);
   if (known) return { place: known };
+  try {
+    const geocoded = await geocodePlace(mention.name);
+    if (geocoded && isInRio(geocoded.location)) return { place: geocoded };
+  } catch (error) {
+    log(`geocoding falhou (${error instanceof Error ? error.name : "erro"})`);
+  }
   if (mention.lat !== null && mention.lng !== null) {
     const location = { lat: mention.lat, lng: mention.lng };
     if (isInRio(location)) return { place: { name: mention.name, location } };
@@ -42,7 +50,14 @@ function resolve(mention: PlaceMention): Resolved {
  * vira conversa sem memória e falha do roteamento vira `unavailable`.
  */
 export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Promise<ChatResponse> {
-  const { store, links, planRoutes = (r) => planRoutesDetailed(r), now = () => new Date(), log = () => {} } = deps;
+  const {
+    store,
+    links,
+    planRoutes = (r) => planRoutesDetailed(r),
+    geocodePlace = getDefaultGeocoder(),
+    now = () => new Date(),
+    log = () => {},
+  } = deps;
   const reply = (status: ChatStatus, message: string, agent: AgentSource, extra: Partial<ChatResponse> = {}): ChatResponse => ({
     status,
     message: toPlainText(message),
@@ -67,7 +82,7 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
     ["destination", destination],
   ] as const) {
     if (!mention) continue;
-    const resolved = resolve(mention);
+    const resolved = await resolve(mention, geocodePlace, log);
     if ("place" in resolved) next[slot] = resolved.place;
     else missingNames.push(resolved.missing);
   }
