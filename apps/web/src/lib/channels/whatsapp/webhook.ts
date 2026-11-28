@@ -55,6 +55,7 @@ export type WebhookResponse = {
  * usa o pin como origem.
  */
 export const LOCATION_ONLY_TEXT = "Já mandei meu ponto de partida pelo GPS, pode seguir";
+export const RECEIVED_REACTION = "👍";
 
 type SubscriptionCommand = "avisar" | "parar";
 
@@ -140,15 +141,22 @@ export async function handleWhatsAppWebhook(
     return { status: deps.waha ? 200 : 429, body: { handled: false, reason: "muitas mensagens em pouco tempo" } };
   }
 
+  const client = deps.waha ? createWahaClient(deps.waha) : undefined;
+  const ack = client
+    ? client.react(message.messageId, RECEIVED_REACTION).catch((error) => {
+        console.warn("[whatsapp] reação pelo WAHA falhou", error);
+      })
+    : undefined;
+
   const command = parseSubscriptionCommand(message.text);
   const { replies, chat } = command
     ? { replies: [await applySubscriptionCommand(command, message.chatId, deps)], chat: undefined }
     : await replyTo(message, deps);
-  if (!deps.waha) {
+  if (!client) {
     return { status: 200, body: { handled: true, chatId: message.chatId, replies, sent: false, chat } };
   }
 
-  const client = createWahaClient(deps.waha);
+  await ack;
   try {
     for (const text of replies) await client.sendText(message.chatId, text);
   } catch (error) {
