@@ -4,7 +4,7 @@ Projeto do time no Builders Day 1565 × Taicor (28/11/2026). Tema: como os dados
 
 **Demo:** _a definir no kickoff._ A frase da demo fica no topo do [AGENTS.md](AGENTS.md).
 
-**Projetos:** cada projeto vive em `projects/<nome-do-projeto>/`; veja a convenção em [projects/README.md](projects/README.md).
+**Partes do produto:** cada parte (servidor, app, web) vive em `apps/<parte>/`; veja [apps/README.md](apps/README.md).
 
 ## Começar
 
