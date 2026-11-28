@@ -1,4 +1,4 @@
-# frota-rio
+# Hackathon-Builders-Day
 
 Projeto do time no Builders Day 1565 × Taicor (28/11/2026). Tema: como os dados da frota podem melhorar o transporte no Rio.
 
@@ -10,8 +10,8 @@ Projeto do time no Builders Day 1565 × Taicor (28/11/2026). Tema: como os dados
 2. Clone o repositório e confira o acesso ao board:
 
    ```sh
-   git clone https://github.com/Mateus-AO/frota-rio.git
-   cd frota-rio
+   git clone https://github.com/Mateus-AO/Hackathon-Builders-Day.git
+   cd Hackathon-Builders-Day
    tools/board whoami
    ```
 
