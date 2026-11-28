@@ -6,7 +6,7 @@ Documentação de referência do hackathon Builders Day Rio (1565 e Taicor, sáb
 
 1. O evento acontece em 28/11/2026, com início dos projetos às 10h e prazo final de entrega às **18h** (era 17h30 até a mudança do repo oficial às 15h39), pelo [formulário de entrega](https://docs.google.com/forms/d/e/1FAIpQLSdBs-RZyUduOSETvLcDPThAwruipFZmi1lCkE7s1FHh0KYNcQ/viewform?usp=publish-editor).
 2. Participação solo ou times de até 4 pessoas entregam um único projeto (mesmo explorando as duas trilhas), com entregas progressivas aceitas até 18h.
-3. O projeto precisa ser inédito, com repositório público no GitHub criado e primeiro commit feito depois das 10h de 28/11, e nenhum commit após o prazo (nem feito por agente). A abertura falou em 17h30 e o repo oficial não repetiu a regra para 18h, então 17h30 é o corte seguro de commit.
+3. O projeto precisa ser inédito, com repositório público no GitHub criado e primeiro commit feito depois das 10h de 28/11, e nenhum commit após o prazo (nem feito por agente). O corte de commit passa a ser 18h00 (a abertura falou em 17h30), com último merge por volta de 17h45 e formulário enviado às 17h50.
 4. O deploy funcional é obrigatório em todas as trilhas e deve permanecer acessível até o fim da avaliação, testável por alguém de fora sem ajuda do time.
 5. Desclassifica o time: evidência de desenvolvimento anterior às 10h de 28/11, entrega após 18h ou commit após o prazo, ausência de deploy funcional (inclusive rodar só em `localhost`), resultado fixo no código apresentado como ao vivo ou, na Trilha Prefeitura, tentar descobrir as datas reais ou buscar as chegadas na API.
 6. As duas trilhas (Prefeitura do Rio e Aberta) disputam um único pódio (1º, 2º e 3º lugar), pelos mesmos 6 critérios, somando 100 pontos.

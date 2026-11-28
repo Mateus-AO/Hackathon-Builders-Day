@@ -22,7 +22,7 @@ A agenda acima é a do repo oficial depois da mudança de 28/11 às 15h39 (commi
 ## Prazo e formulário de entrega
 
 - **Prazo final:** **18h** de 28/11/2026 (era 17h30). Entregas depois desse horário são desconsideradas.
-- **Nenhum commit depois do prazo:** nem humano nem feito por agente automatizado. A abertura citou 17h30 e o repo oficial não repetiu a regra para o novo prazo de 18h. Trate 17h30 como corte seguro de commit e 18h como limite do formulário. Passar do horário desclassifica o time (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)).
+- **Nenhum commit depois do prazo:** nem humano nem feito por agente automatizado. O corte de commit acompanha o prazo e passa a ser **18h00** (a abertura citou 17h30, antes da mudança). Recomendação do time: último merge por volta de **17h45**, para o deploy subir a tempo; formulário enviado às **17h50** e reenviado se entrar algo depois. Passar do horário desclassifica o time (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)).
 - **Formulário oficial:** [Formulário de entrega](https://docs.google.com/forms/d/e/1FAIpQLSdBs-RZyUduOSETvLcDPThAwruipFZmi1lCkE7s1FHh0KYNcQ/viewform?usp=publish-editor).
 - **O que enviar no formulário:** link do repositório público no GitHub e link do projeto no ar (deploy).
 - **Entregas progressivas:** são aceitas. Vale a versão mais recente enviada até as 18h.
@@ -53,6 +53,6 @@ Conforme a seção de finalistas em [README.md](https://github.com/jucmaluco/bui
 
 ## Pontos ambíguos na fonte
 
-- **Corte de commit com o novo prazo:** a abertura disse que nenhum commit pode acontecer depois de 17h30. O repo oficial mudou o prazo de entrega para 18h sem repetir a regra de commit. Na dúvida, o time para de commitar às 17h30.
+- **Corte de commit com o novo prazo:** a abertura disse que nenhum commit pode acontecer depois de 17h30. Com o prazo de entrega em 18h, o corte de commit passa a ser 18h00, com último merge por volta de 17h45.
 - **Canal privado para envio de login:** [README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md) pede para enviar o acesso de demonstração por um canal privado, mas não especifica qual é esse canal (como e-mail, chat do evento ou campo do formulário).
 - **Local exato dos CSVs da Trilha Prefeitura:** [mobilidade/README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/README.md) define os nomes dos arquivos (`previsoes-caso-principal.csv`, `previsoes-caso-adicional.csv`, `eventos.csv`, `decisoes.csv`), mas não especifica em qual pasta do repositório do time eles devem ficar nem se o formulário pede upload separado.
