@@ -137,6 +137,7 @@ describe("handleChatMessage", () => {
       name: "Porto Carioca",
       location: { lat: -22.8968, lng: -43.2007 },
     });
+    expect(response.message).toContain("OpenStreetMap");
   });
 
   it("rejects geocoded places outside Rio and falls back cleanly", async () => {
