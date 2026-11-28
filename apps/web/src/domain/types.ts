@@ -73,3 +73,35 @@ export type TransitSignalProvider = {
    */
   getSignals(segments: readonly RouteSegment[], at: string): Promise<ReadonlyMap<string, TransitSignal>>;
 };
+
+/** Origem de uma interdição: prevista (jogo, obra) ou evento aprovado pelo Gestor Público. */
+export type ClosureKind = "planned" | "operator";
+
+/** Círculo que bloqueia os trechos que passam por ele. */
+export type ClosureZone = { center: LatLng; radiusMeters: number };
+
+/**
+ * Interdição ativa que tira trechos do roteamento. Bloqueia um trecho do modo
+ * listado em `modes` que cruza `zone` ou toca uma parada de `stopIds`.
+ * Tem pelo menos um dos dois alvos.
+ */
+export type Closure = {
+  id: string;
+  kind: ClosureKind;
+  /** Motivo em português, mostrado ao passageiro. */
+  reason: string;
+  modes: SegmentMode[];
+  zone?: ClosureZone;
+  stopIds?: string[];
+  /** ISO 8601 com fuso. Sem `startsAt`: já vale. Sem `endsAt`: vale até ser removida. */
+  startsAt?: string;
+  endsAt?: string;
+  /** `id_evento` da Trilha 1 que originou a interdição, se houver. */
+  eventId?: string;
+  /** Operador que aprovou. */
+  approvedBy?: string;
+  createdAt: string;
+};
+
+/** O que o Gestor Público envia para criar uma interdição. */
+export type NewClosure = Omit<Closure, "id" | "createdAt">;

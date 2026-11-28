@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTransitSignalProvider } from "./index";
+import { createHttpTransitSignalProvider } from "./http";
 import { vehicleSegment } from "./test-segments";
 
 const AT = "2026-11-28T14:00:00-03:00";
@@ -29,9 +29,9 @@ const replyWith = (body: unknown, status = 200) =>
     res.end(JSON.stringify(body));
   });
 
-const providerFor = (url: string) => createTransitSignalProvider({ TRANSIT_SIGNAL_URL: url });
+const providerFor = (url: string) => createHttpTransitSignalProvider(url);
 
-describe("remote TransitSignalProvider (TRANSIT_SIGNAL_URL)", () => {
+describe("HTTP TransitSignalProvider client (TRANSIT_SIGNAL_URL)", () => {
   it("posts the segments and time, and fills segments the service omits", async () => {
     let received: unknown;
     const url = await serve((req, res) => {
@@ -62,7 +62,7 @@ describe("remote TransitSignalProvider (TRANSIT_SIGNAL_URL)", () => {
     expect(signals.get("a")).toStrictEqual({ blocked: false, reasons: [] });
   });
 
-  it("rejects instead of falling back to samples when the service errors", async () => {
+  it("rejects when the service errors", async () => {
     const url = await replyWith({}, 503);
 
     await expect(providerFor(url).getSignals([segment("a")], AT)).rejects.toThrow("503");
