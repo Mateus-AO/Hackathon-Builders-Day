@@ -4,7 +4,8 @@ Levantamento de 28/11/2026, por volta das 12h50 (BRT). **Testado** quer dizer qu
 
 ## Antes de usar
 
-- **CSVs da Trilha 1:** não cruzar clima, trânsito ou ocorrências por data com os casos principal e adicional. As datas foram anonimizadas, e tentar descobrir as reais desclassifica o time. Dados externos servem ao produto (risco, interdições, contexto), com horário atual ou históricos.
+- **Regra do evento** ([mobilidade/README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/README.md)): "Tentar descobrir as datas reais ou buscar as chegadas na API desclassifica a equipe." A regra não proíbe dados externos em si.
+- **Cautela do time, não regra do evento:** nos CSVs da Trilha 1, nenhum dado externo associado a uma data. As datas dos casos foram trocadas, então dado ao vivo ou de uma data específica não descreve aqueles sábados e ainda chama a atenção dos jurados, que leem o código. Dado sem data, como o trânsito típico de sábado de manhã, pode entrar. Dados externos ao vivo servem ao produto (risco, interdições, contexto).
 - **Demo:** mostrar a fonte e o horário de cada dado. Histórico apresentado como ao vivo desclassifica.
 - **Licença:** acesso público não é autorização de uso. A coluna "Licença" traz só o que foi lido.
 
@@ -100,6 +101,11 @@ Servem ao pitch. Previsão de demanda está fora do MVP.
 | Preparação | Projeção no traçado, distância percorrida, descarte a mais de 500 m, velocidade instantânea e em 10 min | Filtro por distância à rota, inferência de sentido, velocidades em 1, 3 e 5 min |
 
 A métrica não é comparável à nossa (percentual com erro de até 2 minutos). Para a v2, as velocidades em várias janelas são a ideia mais direta a testar.
+
+## Trânsito: o que entra hoje e o que fica para depois
+
+- **Hoje, nos CSVs:** trânsito típico de sábado de manhã, medido pela velocidade de todos os ônibus, de todas as linhas, por quadrícula e faixa de 10 minutos, nos sábados do histórico oficial (`trafego_tipico.py`). Dado aberto da SMTR, sem chave e sem data externa. Para medir no holdout de 21/11, a camada usa só 07 e 14/11.
+- **Roadmap, no serviço ao vivo:** trânsito em tempo real a partir da API de GPS da frota da SMTR (velocidade dos corredores nos últimos minutos), somado ao `delaySeconds` do `POST /signals`. Em 28/11, às 13h55, a API respondia HTTP 500 para minutos passados e 0 registros para o minuto atual, com todos os fornecedores "pending". Serviços comerciais de trânsito (TomTom, HERE, Google) exigem chave e medem carros, não ônibus; não foram testados.
 
 ## O que isto muda no modelo
 
