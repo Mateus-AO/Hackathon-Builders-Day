@@ -4,6 +4,7 @@ import type {
   RouteRequest,
   RouteSegment,
   TransitSignal,
+  TransitSignalProvider,
 } from "@/domain/types";
 import { createTransitSignalProvider } from "@/signals";
 import { midpoint } from "./geo";
@@ -100,6 +101,7 @@ function buildReasons(
   category: RankCategory,
   allCandidates: readonly EvaluatedCandidate[],
   avoidedClosures: readonly AvoidedClosure[],
+  signalSource: TransitSignalProvider["source"],
 ): string[] {
   const reasons: string[] = [];
   const lineSummary = summarizeLines(winner.route.segments);
@@ -116,7 +118,8 @@ function buildReasons(
     const riskNote =
       winner.maxRiskScore === 0
         ? "sem alertas de risco nos trechos"
-        : `menor exposição a risco (${Math.round(winner.maxRiskScore * 100)}%)`;
+        : // Sinal do stub é amostra: o passageiro precisa saber que o número é simulado.
+          `menor exposição a risco (${Math.round(winner.maxRiskScore * 100)}%${signalSource === "stub" ? ", simulado" : ""})`;
     reasons.push(`Opção mais segura (${riskNote}) via ${lineSummary}.`);
   }
 
@@ -296,7 +299,7 @@ export async function planRoutesDetailed(
     routes.push({
       ...winner.route,
       category,
-      reasons: buildReasons(winner, category, evaluated, avoidedClosures),
+      reasons: buildReasons(winner, category, evaluated, avoidedClosures, signalProvider.source),
     });
   }
 
