@@ -1,8 +1,8 @@
-# Rio Transit Super App
+# Koé — Rio Transit Super App
 
-A two-mode Rio de Janeiro transit Super App:
-1. **Passenger mode (`Passageiro` — Web + WhatsApp via WAHA):** turns a passenger's free-text trip request into ranked multi-modal transit routes (bus, metro, VLT) weighted by live bus arrival-time predictions, active closures, and risk signals.
-2. **Policymaker / Operator mode (`Gestor Público` — Track 1 Levels 1–3):** monitors predicted bus arrivals, adds/detects transit events, and lets a human operator approve/edit/reject AI-triaged alerts that immediately update routing and passenger notifications, while also producing the mandatory Prefeitura Trilha 1 arrival prediction CSVs.
+**Koé** is a two-mode Rio de Janeiro transit Super App:
+1. **Passenger mode (`Passageiro` — Web + WhatsApp):** turns a passenger's free-text trip request into ranked multi-modal transit routes (bus, metro, VLT) weighted by predicted bus delays, external risk signals, and active closures.
+2. **Policymaker / Operator mode (`Gestor Público` — Track 1 Levels 1–3):** monitors predicted bus arrivals, detects or registers transit events, and lets a human operator approve, adjust, or reject AI-triaged alerts that immediately update routing and passenger notifications, while also producing the mandatory Prefeitura Trilha 1 arrival prediction deliverables.
 
 *(Regional demand forecasting, Jaé payments, bus camera CV, and physical totems are explicitly deferred out of the MVP.)*
 
@@ -11,11 +11,11 @@ A two-mode Rio de Janeiro transit Super App:
 ### Trip & Routing
 
 **Route Request**:
-A passenger's structured trip intent extracted from free text (Web or WhatsApp via WAHA) or map input, containing origin (or a flag that origin is missing), destination, timestamp, and optional preferences.
+A passenger's structured trip intent extracted from free text (Web or WhatsApp) or location input, containing origin (or a flag that origin is missing), destination, timestamp, and optional preferences.
 _Avoid_: Query, prompt, search
 
 **Transit Graph**:
-The in-memory directed graph built from Prefeitura GTFS data (bus, metro, and VLT lines, stops, and scheduled travel times) used to compute candidate paths.
+The directed multi-modal transit graph built from Prefeitura GTFS data (bus, metro, and VLT lines, stops, and scheduled travel times) used to compute candidate paths.
 _Avoid_: Network, map data, GTFS dump
 
 **Route Segment**:
@@ -27,41 +27,41 @@ A valid multi-modal path through the Transit Graph from origin to destination be
 _Avoid_: Path, trip, option
 
 **Ranked Route**:
-A Candidate Route scored by travel time, fare cost, and risk/reliability, tagged with a category (`fastest`, `cheapest`, or `safest`) and a human-readable reason.
+A Candidate Route scored by travel time, fare cost, and risk/reliability, tagged with a category (`fastest`, `cheapest`, or `safest`) and human-readable reasons.
 _Avoid_: Recommendation, suggestion, itinerary
 
 ### Signals, Arrival Model & Operator Triage
 
 **Arrival Time Model**:
-The model owned by `@TheoAmbrosio` in `apps/model` that predicts **bus arrival times** at stops from SMTR GPS + GTFS data, producing the mandatory Track 1 `Arrival Prediction CSV`s and feeding ETA/delay signals (`delaySeconds`) into the `Transit Signal Provider`.
-_Avoid_: Demand model, risk model, generic ML service
+The transit prediction and risk-scoring domain model built from SMTR GPS + GTFS data and official public risk sources (crime, rain, flood susceptibility); it produces the Track 1 `Arrival Prediction CSV`s, feeds segment delay and risk `Transit Signal`s, and detects candidate operational events.
+_Avoid_: Demand model, generic ML service
 
 **Closure**:
 A planned (games, roadworks) or real-time blockage—or an operator-approved Track 1 event—that makes a Route Segment or stop unusable and removes it from the Transit Graph.
 _Avoid_: Interdiction, outage, block
 
 **Transit Signal**:
-A normalized modifier attached to a Route Segment or stop—such as `blocked`, `riskScore`, `delaySeconds`, and human-readable `reasons`—consumed by the Routing Engine.
+A normalized modifier attached to a Route Segment or stop—such as blocked status, risk score, expected delay, and cited human-readable reasons—consumed by the Routing Engine.
 _Avoid_: Prediction, alert, score, hazard
 
 **Transit Signal Provider**:
-The model-agnostic boundary that composes bus arrival-time/delay predictions (from the `Arrival Time Model`) together with operator-approved `Closure`/event alerts and risk signals for segments or stops at a given time.
+The model-agnostic boundary that composes segment delay and risk signals from the `Arrival Time Model` together with active operator-approved `Closure`s at a given departure time.
 _Avoid_: Risk API, ML service, Theo's model
 
 **Operator Triage**:
-The `Gestor Público` workflow (Track 1 Levels 2 & 3) where events (delays, bunching, headway gaps, closures) are detected or added (`eventos.csv`), evaluated by a triage model, and approved/edited/rejected by a human operator (`decisoes.csv`), propagating approved impacts to passenger routing and alerts.
+The `Gestor Público` workflow (Track 1 Levels 2 & 3) where candidate events (delays, bunching, headway gaps, deviations, closures) from replay telemetry or manual entry are evaluated by a triage model and accepted, adjusted, or rejected by a human operator, propagating approved closures to routing and published alert text to passengers.
 _Avoid_: Admin panel, moderation queue
 
 ### Channels & Track 1 Deliverables
 
 **Channel**:
-A passenger-facing surface—both `web` and `whatsapp` (via **WAHA**) are MVP channels—that sends raw user input to the AI Agent and renders `Ranked Route`s as text and/or interactive map output.
+A passenger-facing surface—both Web and WhatsApp are MVP channels—that forwards raw user input to the same conversational router and renders `Ranked Route`s and alerts.
 _Avoid_: Client, frontend, bot
 
 **Proactive Alert**:
-An outbound notification sent to passengers (Web and WhatsApp via WAHA) when an operator-approved event or severe `Closure` impacts a line they use.
+An outbound passenger notification sent automatically to subscribed WhatsApp passengers (and published to the passenger alerts feed) whenever an operator decision in `Operator Triage` publishes alert text—or sent directly by an operator—with replay-originated alerts explicitly labeled with their simulated date.
 _Avoid_: Push, warning, broadcast
 
 **Arrival Prediction CSV**:
-The mandatory Trilha 1 Prefeitura deliverable (`previsoes-caso-principal.csv` and `previsoes-caso-adicional.csv`) predicting vehicle arrival timestamps (`feita_em,id_veiculo,stop_id,chegada_prevista`).
+The mandatory Trilha 1 Prefeitura deliverable predicting vehicle arrival timestamps at stops for the principal and additional evaluation cases.
 _Avoid_: Forecast file, ETA export

@@ -99,6 +99,14 @@ function pickBestForCategory(
   return [...candidates].sort((a, b) => compareForCategory(a, b, category))[0];
 }
 
+function compactWarning(raw: string): string {
+  return raw
+    .replace(/\s*;\s*[íi]ndice gerado em [^.;]+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.+$/, "");
+}
+
 function buildReasons(
   winner: EvaluatedCandidate,
   category: RankCategory,
@@ -145,22 +153,24 @@ function buildReasons(
       if (other.route.id === winner.route.id) continue;
       if (other.maxRiskScore > winner.maxRiskScore) {
         for (const w of other.warnings) {
-          if (!winnerWarnings.has(w)) avoidedAlerts.add(w);
+          if (!winnerWarnings.has(w)) {
+            const clean = compactWarning(w);
+            if (clean) avoidedAlerts.add(clean);
+          }
         }
       }
     }
     for (const alert of [...avoidedAlerts].slice(0, 2)) {
-      reasons.push(`Evita trecho com alerta: ${alert}`);
+      reasons.push(`Evita: ${alert}`);
     }
   }
 
   // Surface any active non-blocking advisories on the chosen route itself.
-  for (const warning of winner.warnings.slice(0, 2)) {
-    const delaySuffix =
-      winner.totalDelaySeconds >= 60
-        ? ` (+${formatMinutes(winner.totalDelaySeconds)} previstos)`
-        : "";
-    reasons.push(`Atenção no trajeto: ${warning}${delaySuffix}`);
+  const cleanWarnings = [...new Set(winner.warnings.map(compactWarning).filter(Boolean))].slice(0, 2);
+  const delaySuffix =
+    winner.totalDelaySeconds >= 60 ? ` (+${formatMinutes(winner.totalDelaySeconds)} previstos)` : "";
+  for (const [index, warning] of cleanWarnings.entries()) {
+    reasons.push(`Atenção: ${warning}${index === 0 ? delaySuffix : ""}`);
   }
 
   return reasons;
