@@ -1,11 +1,13 @@
 import type { ChatRequest, ChatResponse } from "@/domain/types";
 import { chatRequestSchema, MAX_TEXT_CHARS } from "@/lib/chat/schema";
+import { parseRouteChoice, type RouteChoice, type RouteChoiceStore } from "./choices";
 import type { MessageDeduper } from "./dedupe";
 import {
   AGENT_FAILED,
   AUDIO_FAILED,
   formatAudioReply,
   formatChatReply,
+  formatRoutesReply,
   MEDIA_NOT_SUPPORTED,
   OPT_IN_CONFIRMED,
   OPT_OUT_CONFIRMED,
@@ -49,6 +51,11 @@ export type WhatsAppDeps = {
   transcribe?: AudioTranscriber;
   /** Tempo máximo para transcrever um áudio (padrão: 12 s). */
   audioTimeoutMs?: number;
+  /**
+   * Opções da última busca de cada chat: a resposta à pergunta "que tipo de rota?" manda a rota
+   * escolhida. Ausente: a pergunta sai, mas a escolha não é lembrada.
+   */
+  choices?: RouteChoiceStore;
 };
 
 export type WebhookResponse = {
@@ -103,10 +110,36 @@ async function replyToChat(rawInput: unknown, deps: WhatsAppDeps, onInvalid: str
   if (!parsed.success) return { replies: [onInvalid] };
   try {
     const response = await deps.chat(parsed.data);
-    return { replies: [formatChatReply(response, deps.appUrl)], chat: { status: response.status, sources: response.sources } };
+    const chat = { status: response.status, sources: response.sources };
+    if (response.status === "routes" && response.request && response.routes.length > 0) {
+      const { text, choices } = formatRoutesReply({ ...response, request: response.request }, deps.appUrl);
+      await rememberChoices(parsed.data.userId, choices, deps);
+      return { replies: [text], chat };
+    }
+    return { replies: [formatChatReply(response, deps.appUrl)], chat };
   } catch (error) {
     console.error("[whatsapp] chat falhou", error instanceof Error ? error.name : "erro");
     return { replies: [AGENT_FAILED] };
+  }
+}
+
+async function rememberChoices(chatId: string, choices: RouteChoice[], deps: WhatsAppDeps): Promise<void> {
+  if (!deps.choices) return;
+  try {
+    await deps.choices.set(chatId, choices);
+  } catch (error) {
+    console.warn("[whatsapp] não deu para guardar as opções de rota", error instanceof Error ? error.message : "");
+  }
+}
+
+async function pendingChoice(chatId: string, text: string, deps: WhatsAppDeps): Promise<RouteChoice | undefined> {
+  if (!deps.choices) return undefined;
+  try {
+    const choices = await deps.choices.get(chatId);
+    return choices ? parseRouteChoice(text, choices) : undefined;
+  } catch (error) {
+    console.warn("[whatsapp] não deu para ler as opções de rota", error instanceof Error ? error.message : "");
+    return undefined;
   }
 }
 
@@ -115,6 +148,8 @@ async function replyToText(chatId: string, text: string, deps: WhatsAppDeps, onI
   if (command) {
     return { replies: [await applySubscriptionCommand(command, chatId, deps)] };
   }
+  const choice = await pendingChoice(chatId, text, deps);
+  if (choice) return { replies: [choice.message] };
   return replyToChat({ channel: "whatsapp", userId: chatId, text: text.slice(0, MAX_TEXT_CHARS) }, deps, onInvalid);
 }
 
