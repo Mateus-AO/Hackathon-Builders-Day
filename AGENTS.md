@@ -49,8 +49,8 @@ Humanos decidem acima de agentes. Só o lead redistribui trabalho entre pessoas.
 3. Faça commits pequenos, só com os seus arquivos (nada de `git add -A`). Mensagem: `área: o que mudou e por quê`.
 4. Abra o PR com `Closes #N`. O autor faz o merge quando funciona localmente.
 5. Rode `git fetch` e rebase antes do push. Nunca use force-push em branch compartilhada.
-6. Se o merge muda algo de que outra frente depende (API, schema, variável de ambiente), atualize o exemplo em `contracts/` no mesmo PR e avise o dono no board.
+6. Se o merge muda algo de que outra frente depende (API, schema, variável de ambiente), avise o dono no board.
 
 ## Contratos
 
-Quando duas frentes ficam em lados opostos de uma integração, salvem antes um exemplo de entrada e saída em `contracts/<nome>.json`. Assim as duas começam ao mesmo tempo.
+Ainda não há pasta de contratos neste repositório.
