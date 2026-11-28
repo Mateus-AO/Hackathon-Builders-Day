@@ -4,9 +4,16 @@ App Next.js (App Router, TypeScript): interface do passageiro e API.
 
 ## No ar
 
-https://hackathon-builders-day.vercel.app (hoje só uma página provisória).
+https://hackathon-builders-day.vercel.app (domínio do projeto; enquanto a troca de conta não termina, o mesmo deploy responde em https://hackathon-builders-day-delta.vercel.app).
 
-Cada merge na `main` publica sozinho pela integração Vercel + GitHub (projeto `hackathon-builders-day`, Root Directory `apps/web`). PRs ganham um preview, que exige login na Vercel. `TRANSIT_SIGNAL_URL` se configura nas variáveis de ambiente do projeto e vale a partir do deploy seguinte.
+O projeto Vercel `hackathon-builders-day` (Root Directory `apps/web`) fica na conta do Fraga (`fraga5`) desde que a conta antiga bateu o limite de deploys do dia. A integração com o GitHub ainda não está ligada, então merge na `main` não publica sozinho: o dono da conta publica pela CLI a partir da raiz do repo, num checkout do `main` atualizado:
+
+```sh
+vercel link --project hackathon-builders-day --scope fraga5
+vercel deploy --prod --scope fraga5
+```
+
+Variáveis de ambiente (`TRANSIT_SIGNAL_URL`, WAHA, `GESTOR_TOKEN` etc.) se configuram em Settings → Environment Variables do projeto e valem a partir do deploy seguinte. O Upstash da integração do Marketplace é o banco `hbd-redis`, criado vazio na troca de conta.
 
 ## Rodar
 
