@@ -1,4 +1,4 @@
-/** Logo oficial do Koé: "koé" minúsculo com o "é" amarelo. Traçado de logo-koe/final/nome-koe-*.svg. */
+/** Logo oficial do koé: "koé" sempre em minúscula, com o "é" amarelo. Traçado de logo-koe/final/nome-koe-*.svg. */
 const LETTERS = [
   { transform: "translate(30.47 72) scale(0.09200 -0.09200)", d: "M364 0 227 259 363 492H574L398 229L403 293L584 0ZM47 0V732H243V0Z", accent: false },
   { transform: "translate(83.83 72) scale(0.09200 -0.09200)", d: "M295 -12Q214 -12 150.5 21.5Q87 55 50.5 114.0Q14 173 14 247Q14 321 50.0 379.0Q86 437 149.5 470.5Q213 504 294 504Q375 504 438.0 470.5Q501 437 537.5 379.0Q574 321 574 247Q574 173 538.0 114.0Q502 55 439.0 21.5Q376 -12 295 -12ZM294 160Q319 160 337.5 170.5Q356 181 366.0 200.5Q376 220 376 246Q376 272 365.5 291.5Q355 311 337.0 321.5Q319 332 294 332Q270 332 251.5 321.0Q233 310 222.5 290.5Q212 271 212 245Q212 220 222.5 200.5Q233 181 251.5 170.5Q270 160 294 160Z", accent: false },

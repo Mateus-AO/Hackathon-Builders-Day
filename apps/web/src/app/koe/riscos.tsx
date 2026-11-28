@@ -96,7 +96,7 @@ export function Riscos() {
                 </article>
               ))}
             </section>
-            <p className="koe-note">As rotas do Koé já desviam das interdições desta lista.</p>
+            <p className="koe-note">As rotas do koé já desviam das interdições desta lista.</p>
           </>
         )}
       </main>
