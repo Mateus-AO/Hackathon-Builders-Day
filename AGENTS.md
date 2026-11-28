@@ -2,7 +2,7 @@
 
 **Demo:** Super App de mobilidade do Rio com dois modos no mesmo deploy: **(1) Passageiro (Web + WhatsApp via WAHA)** envia um pedido em linguagem livre, o sistema extrai origem/destino, consulta o grafo GTFS em memória ponderado por previsões de chegada, interdições e sinais de risco, e devolve as 3 melhores rotas (mais rápida, mais barata e mais segura) com justificativa e mapa; **(2) Gestor Público (Trilha 1 Níveis 1–3)** acompanha chegadas previstas, registra/detecta eventos e aprova alertas triados por IA que atualizam imediatamente o roteamento e os avisos aos passageiros.
 
-**Trilha:** Trilha 1 — Prefeitura do Rio (Monitor Inteligente da Mobilidade), incluindo os CSVs obrigatórios de previsão de chegada (`previsoes-caso-principal.csv` e `previsoes-caso-adicional.csv`) e fluxo de eventos/aprovação (Níveis 2–3).
+**Trilha:** Trilha 1 — Prefeitura do Rio (Monitor Inteligente da Mobilidade), com os CSVs de previsão de chegada (`previsoes-caso-principal.csv` e `previsoes-caso-adicional.csv`, opcionais desde a mudança do repo oficial em 28/11) e fluxo de eventos/aprovação (Níveis 2–3). Prazo de entrega: 18h; corte seguro de commit: 17h30.
 
 **Contexto e dados do Builders Day:** repositório oficial do evento em [jucmaluco/builders-day-rio](https://github.com/jucmaluco/builders-day-rio), com os dados, GTFS e scripts da trilha em [`mobilidade/`](https://github.com/jucmaluco/builders-day-rio/tree/main/mobilidade). Resumo local das regras, trilha e datasets em [docs/hackathon-info/README.md](docs/hackathon-info/README.md).
 
