@@ -374,3 +374,35 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-map-pin.origin span { background: var(--koe-primary); }
 .koe-map-pin.destination span { background: var(--koe-accent); }
 .koe-map-pin.closure span { width: 24px; height: 24px; border-radius: 12px; background: var(--koe-bad); font-size: 13px; }
+
+/* Ajustes: (i) com balão, assistente */
+.koe-row-wrap { border-top: 1px solid var(--koe-divider); background: var(--koe-surface); }
+.koe-group-body > .koe-row-wrap:first-child { border-top: 0; }
+.koe-row-wrap > .koe-row { border-top: 0; background: transparent; }
+.koe-row-click { font: inherit; }
+.koe-info { width: 22px; height: 22px; flex: none; border-radius: 11px; border: 1.5px solid var(--koe-text-3); background: transparent; color: var(--koe-text-3); font: italic 700 13px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; position: relative; }
+.koe-info::after { content: ""; position: absolute; inset: -11px; }
+.koe-info.on, .koe-info:hover { border-color: var(--koe-primary); background: var(--koe-primary); color: #fff; }
+.koe-balloon { position: relative; margin: 0 12px 12px 14px; padding: 10px 12px; border-radius: 12px; background: var(--koe-soft); color: var(--koe-text); font-size: 14px; line-height: 1.45; animation: koe-rise .2s ease-out both; }
+.koe-balloon::before { content: ""; position: absolute; top: -6px; left: 6px; border: 6px solid transparent; border-top: 0; border-bottom-color: var(--koe-soft); }
+:root[data-theme="dark"] .koe-balloon { background: var(--koe-chip); }
+:root[data-theme="dark"] .koe-balloon::before { border-bottom-color: var(--koe-chip); }
+.koe-agent-cta { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; border-radius: 18px; background: var(--koe-primary); color: #fff; text-align: left; font: inherit; cursor: pointer; box-shadow: 0 6px 18px rgba(62, 62, 250, .25); }
+.koe-agent-cta .koe-row-hint, .koe-agent-cta .koe-chev { color: rgba(255, 255, 255, .85); }
+.koe-agent-icon { width: 36px; height: 36px; flex: none; border-radius: 12px; background: #ffd23f; color: #1a1400; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+.koe-agent-list { margin: 6px 0 0; padding-left: 18px; }
+.koe-agent-actions { display: flex; gap: 8px; }
+.koe-agent-actions .koe-btn { flex: 1; }
+
+/* Formato de cada modo: trilho, ônibus e a pé, iguais no mapa, no passo a passo e na legenda */
+.koe-rail.rail { width: 10px; margin: 0 6px; background-image: repeating-linear-gradient(to bottom, transparent 0 6px, rgba(255,255,255,.85) 6px 9px) !important; background-size: 2px 100%; background-repeat: repeat-y; background-position: center; }
+.koe-rail.bus { width: 6px; margin: 0 8px; border-radius: 3px; }
+.koe-rail.walk { width: 0; margin: 0 9px; border-left: 4px dotted #9396b3; background: none; }
+.koe-map-line { width: 22px; height: 6px; border-radius: 3px; display: inline-block; }
+.koe-map-line.rail { height: 8px; border-radius: 0; background-image: repeating-linear-gradient(to right, transparent 0 4px, #fff 4px 7px) !important; background-size: 100% 2px; background-repeat: no-repeat; background-position: center; }
+.koe-map-line.walk { height: 0; border-top: 4px dotted #6b7094; border-radius: 0; background: none; }
+.koe-stops-toggle { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 4px 0; border: 0; background: none; color: var(--koe-primary-ink, var(--koe-primary)); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.koe-stops-toggle svg.up { transform: rotate(180deg); }
+.koe-stops-list { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.koe-stops-list li { position: relative; padding-left: 16px; font-size: 13px; color: var(--koe-text-2); }
+.koe-stops-list li::before { content: ""; position: absolute; left: 0; top: 4px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--line); background: var(--koe-surface); box-sizing: border-box; }

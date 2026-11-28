@@ -154,10 +154,10 @@ export function RiscosPage() {
 
 export function AjustesPage() {
   const router = useRouter();
-  const { settings, setSettings } = useKoe();
+  const { settings, setSettings, bairros } = useKoe();
   return (
     <View name="ajustes">
-      <Ajustes settings={settings} onChange={setSettings} onBairros={() => router.push("/ajustes/bairros")} />
+      <Ajustes settings={settings} onChange={setSettings} bairros={bairros} onBairros={() => router.push("/ajustes/bairros")} />
     </View>
   );
 }
