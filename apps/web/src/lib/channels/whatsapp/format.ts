@@ -141,7 +141,15 @@ export function formatChatReply(response: ChatResponse, appUrl: string): string 
 }
 
 export const MEDIA_NOT_SUPPORTED =
-  "Por enquanto eu só entendo texto e localização 📍. Escreva, por exemplo: *de Copacabana para o Maracanã*.";
+  "Por enquanto eu entendo texto, áudio e localização 📍. Escreva ou mande um áudio, por exemplo: *de Copacabana para o Maracanã*.";
+
+export const AUDIO_FAILED =
+  "Não consegui entender seu áudio agora. Pode escrever de onde você sai e para onde vai? Exemplo: *de Copacabana para o Maracanã*.";
+
+export function formatAudioReply(transcript: string, reply: string): string {
+  const clean = transcript.replace(/\s+/g, " ").trim();
+  return `🎙️ Entendi: "${clean}"\n_Áudio transcrito por serviço externo._\n\n${reply}`;
+}
 
 export const AGENT_FAILED = "Desculpa, tive um problema para montar sua rota agora. Tenta de novo em instantes 🙏";
 

@@ -43,7 +43,7 @@ def pedidos_de_treino(instante):
             yield veiculo, ponto
 
 
-def exemplos_do_dia(gtfs, chegadas, outros):
+def exemplos_do_dia(gtfs, chegadas, outros, transito=None):
     """Matriz de atributos e tempo real até a chegada para um sábado de treino.
 
     Os tempos históricos vêm dos `outros` sábados, para o alvo não entrar na própria mediana.
@@ -59,7 +59,7 @@ def exemplos_do_dia(gtfs, chegadas, outros):
     meia_noite = min(q for lista in reais.values() for q in lista) // 86400 * 86400
     X, y, projecoes = [], [], {}
     for deslocamento in INSTANTES:
-        instante = Instante(rede, gps, historico, meia_noite + deslocamento, projecoes)
+        instante = Instante(rede, gps, historico, meia_noite + deslocamento, projecoes, transito)
         for veiculo, ponto in pedidos_de_treino(instante):
             lista = reais.get((veiculo, ponto))
             i = bisect.bisect_right(lista, instante.T) if lista else 0
@@ -70,10 +70,10 @@ def exemplos_do_dia(gtfs, chegadas, outros):
     return np.array(X, np.float32), np.array(y, np.float32)
 
 
-def conjunto_de_treino(gtfs, historicos, processos):
+def conjunto_de_treino(gtfs, historicos, processos, transito=None):
     cache = AQUI / 'saida' / 'cache'
     cache.mkdir(parents=True, exist_ok=True)
-    codigo = (AQUI / 'trajeto.py').read_bytes() + repr((list(INSTANTES), PROXIMOS)).encode()
+    codigo = (AQUI / 'trajeto.py').read_bytes() + repr((list(INSTANTES), PROXIMOS, transito)).encode()
     tarefas = {}
     for dia in historicos:
         outros = [h for h in historicos if h != dia] or [dia]
@@ -82,7 +82,7 @@ def conjunto_de_treino(gtfs, historicos, processos):
     faltam = [d for d, (arquivo, _) in tarefas.items() if not arquivo.exists()]
     if faltam:
         with futures.ProcessPoolExecutor(max_workers=min(processos, len(faltam))) as pool:
-            pendentes = {pool.submit(exemplos_do_dia, gtfs, d, tarefas[d][1]): d for d in faltam}
+            pendentes = {pool.submit(exemplos_do_dia, gtfs, d, tarefas[d][1], transito): d for d in faltam}
             for pronto in futures.as_completed(pendentes):
                 dia = pendentes[pronto]
                 X, y = pronto.result()
@@ -120,13 +120,25 @@ def main():
     parser.add_argument('--sementes', type=int, default=3)
     parser.add_argument('--processos', type=int, default=2, help='Sábados de treino preparados em paralelo.')
     parser.add_argument('--sem-gbm', action='store_true', help='Só a heurística no traçado.')
+    parser.add_argument('--sem-transito', action='store_true', help='Desliga o trânsito recente da frota (ablação).')
+    parser.add_argument('--janela-transito', type=int, help='Segundos de passagens recentes no mesmo par.')
+    parser.add_argument('--peso-k', type=float, help='Peso do recente é n/(n+k).')
+    parser.add_argument('--corredor', type=float, help='Peso da velocidade da frota na quadrícula sem passagem no par.')
+    parser.add_argument('--peso-do-dia', type=int,
+                        help='Soma às medianas as chegadas do próprio dia anteriores a feita_em, contadas N vezes. '
+                             'Padrão: 1 com --sem-gbm; 0 com o LightGBM, que treina sem elas.')
     args = parser.parse_args()
+    opcoes = {'usar': False if args.sem_transito else None, 'janela': args.janela_transito,
+              'k': args.peso_k, 'corredor': args.corredor}
+    transito = {nome: valor for nome, valor in opcoes.items() if valor is not None}
+    if args.peso_do_dia is None:
+        args.peso_do_dia = int(args.sem_gbm and not args.sem_transito)
     with open(args.pedidos, encoding='utf-8-sig', newline='') as f:
         pedidos = list(csv.DictReader(f))
 
     modelos = []
     if not args.sem_gbm:
-        X, y = conjunto_de_treino(args.gtfs, args.historico, args.processos)
+        X, y = conjunto_de_treino(args.gtfs, args.historico, args.processos, transito or None)
         print(f'Treinando em {len(y):,} exemplos de {len(args.historico)} sábados.', flush=True)
         modelos = treinar(X, y, args.rodadas, args.sementes)
 
@@ -138,7 +150,10 @@ def main():
     for i, pedido in enumerate(pedidos):
         quando = epoch(pedido['feita_em'])
         if quando not in instantes:
-            instantes[quando] = Instante(rede, gps, historico, quando)
+            com_o_dia = historico
+            if args.peso_do_dia:
+                com_o_dia = Historico(args.historico, trajeto.chegadas_ate(rede, gps, quando), args.peso_do_dia)
+            instantes[quando] = Instante(rede, gps, com_o_dia, quando, transito=transito)
         linhas[i] = trajeto.atributos(instantes[quando], pedido['id_veiculo'], pedido['stop_id'])
     segundos = linhas[:, BASE].astype(float)
     if modelos:

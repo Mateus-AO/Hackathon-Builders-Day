@@ -1,13 +1,15 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRequest, ChatResponse, RankedRoute, RouteRequest, RouteSegment } from "@/domain/types";
 import { demoProvider } from "@/lib/chat/agent/demo";
 import { handleChatMessage } from "@/lib/chat/handle-chat";
 import { createMemoryChatStore } from "@/lib/chat/store";
 import { createMemoryDeduper } from "./dedupe";
-import { OPT_IN_CONFIRMED, OPT_OUT_CONFIRMED, SUBSCRIPTION_FAILED } from "./format";
+import { AUDIO_FAILED, MEDIA_NOT_SUPPORTED, OPT_IN_CONFIRMED, OPT_OUT_CONFIRMED, SUBSCRIPTION_FAILED } from "./format";
 import { createMemorySubscriberStore } from "./subscribers";
-import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, RECEIVED_REACTION, type WhatsAppDeps } from "./webhook";
+import { DONE_REACTION, REACTION_TIMEOUT_MS, THINKING_REACTION, VEHICLE_REACTIONS } from "./reactions";
+import type { DownloadedMedia } from "./waha";
+import { handleWhatsAppWebhook, LOCATION_ONLY_TEXT, type WhatsAppDeps } from "./webhook";
 
 const APP_URL = "https://app.test";
 
@@ -105,14 +107,29 @@ type ReactionRequest = {
   headers: Record<string, string>;
   body: { session: string; messageId: string; reaction: string };
 };
+type DownloadRequest = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  redirect?: RequestRedirect;
+};
 
-function fakeWaha(options: { failReaction?: boolean } = {}) {
+const SAMPLE_OGG_BYTES = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02]);
+
+function fakeWaha(options: { failReaction?: boolean; hangReaction?: boolean; mediaResponse?: (url: string) => Response } = {}) {
   const sent: SentRequest[] = [];
   const reactions: ReactionRequest[] = [];
-  const order: ("reaction" | "sendText")[] = [];
+  const downloads: DownloadRequest[] = [];
+  const order: ("reaction" | "download" | "sendText")[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input);
     const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    if (url.includes("/api/files/")) {
+      order.push("download");
+      downloads.push({ method: init?.method ?? "GET", url, headers, redirect: init?.redirect });
+      if (options.mediaResponse) return options.mediaResponse(url);
+      return new Response(SAMPLE_OGG_BYTES, { status: 200, headers: { "content-type": "audio/ogg; codecs=opus" } });
+    }
     const body = JSON.parse(String(init?.body));
     if (url.endsWith("/api/reaction")) {
       order.push("reaction");
@@ -120,13 +137,24 @@ function fakeWaha(options: { failReaction?: boolean } = {}) {
       if (options.failReaction) {
         return new Response("upstream error", { status: 500 });
       }
+      if (options.hangReaction) {
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+        );
+      }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }
     order.push("sendText");
     sent.push({ url, headers, body });
     return new Response(JSON.stringify({ id: "sent" }), { status: 201 });
   };
-  return { sent, reactions, order, config: { baseUrl: "https://waha.test", apiKey: "secret-key", session: "default", fetch } };
+  return {
+    sent,
+    reactions,
+    downloads,
+    order,
+    config: { baseUrl: "https://waha.test", apiKey: "secret-key", session: "default", fetch },
+  };
 }
 
 let messageCounter = 0;
@@ -257,12 +285,18 @@ describe("WhatsApp webhook", () => {
     expect(waha.reactions).toEqual([]);
   });
 
-  it("tells the passenger it only understands text and location when they send audio", async () => {
+  it.each([
+    ["an image", { body: "", hasMedia: true, media: { url: "http://localhost:3000/api/files/pic.jpg", mimetype: "image/jpeg" } }],
+    ["a sticker", { body: "", hasMedia: true, media: { url: "http://localhost:3000/api/files/s.webp", mimetype: "image/webp" } }],
+    ["unknown media without metadata", { body: "", hasMedia: true }],
+  ])("tells the passenger it understands text, audio and location when they send %s", async (_label, payload) => {
     const { chat, inputs } = fakeChat();
     const waha = fakeWaha();
-    await handleWhatsAppWebhook(wahaEvent({ body: "", hasMedia: true }), noHeaders, deps({ chat, waha: waha.config }));
+    await handleWhatsAppWebhook(wahaEvent(payload), noHeaders, deps({ chat, waha: waha.config }));
     expect(inputs).toEqual([]);
-    expect(waha.sent[0]!.body.text).toMatch(/texto/);
+    expect(waha.downloads).toEqual([]);
+    expect(waha.sent[0]!.body.text).toBe(MEDIA_NOT_SUPPORTED);
+    expect(waha.sent[0]!.body.text).toMatch(/texto.*áudio.*localização/i);
   });
 
   it("answers a redelivered message only once", async () => {
@@ -274,7 +308,6 @@ describe("WhatsApp webhook", () => {
     await handleWhatsAppWebhook(body, noHeaders, deps({ chat, waha: waha.config, isFirstDelivery }));
     expect(inputs).toHaveLength(1);
     expect(waha.sent).toHaveLength(1);
-    expect(waha.reactions).toHaveLength(1);
   });
 
   it("answers the same dry-run test event every time it is replayed", async () => {
@@ -321,43 +354,145 @@ describe("WhatsApp webhook", () => {
     expect(waha.sent[0]!.body.text).toMatch(/Desculpa/);
   });
 
-  describe("thumbs-up reaction on received messages", () => {
-    it("reacts with a thumbs up via PUT /api/reaction before sending the reply", async () => {
+  describe("status reactions (🤔 → vehicle → 👍) for opted-in passengers", () => {
+    const passenger = "5521999999999@c.us";
+    const routeRequest = "de Copacabana para o Maracanã";
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    async function optedIn() {
+      const subscribers = createMemorySubscriberStore();
+      await subscribers.add(passenger);
+      return subscribers;
+    }
+
+    /** Chat que leva `ms` para responder, no relógio falso. */
+    function slowChat(ms: number): WhatsAppDeps["chat"] {
+      const { chat } = fakeChat();
+      return (input) => new Promise((resolve) => setTimeout(() => resolve(chat(input)), ms));
+    }
+
+    /** Roda o webhook com o relógio falso e devolve a resposta e a fila de reações agendada no `after`. */
+    async function run(waha: ReturnType<typeof fakeWaha>, overrides: Partial<WhatsAppDeps>, chatMs: number) {
+      const queues: Promise<void>[] = [];
+      const pending = handleWhatsAppWebhook(
+        wahaEvent({ id: "false_5521999999999@c.us_ABC123", body: routeRequest }),
+        noHeaders,
+        deps({ chat: slowChat(chatMs), waha: waha.config, runAfterResponse: (task) => queues.push(task), ...overrides }),
+      );
+      await vi.advanceTimersByTimeAsync(chatMs);
+      const res = await pending;
+      return { res, queues };
+    }
+
+    const emojis = (waha: ReturnType<typeof fakeWaha>) => waha.reactions.map((r) => r.body.reaction);
+
+    /** Deixa o relógio falso correr até a fila do `after` terminar. */
+    async function drain(queues: Promise<void>[]) {
+      await vi.advanceTimersByTimeAsync(REACTION_TIMEOUT_MS * 4);
+      await Promise.all(queues);
+    }
+
+    it("reacts 🤔 on arrival, a vehicle after 1s and 👍 once the reply is sent", async () => {
       const waha = fakeWaha();
-      const res = await handleWhatsAppWebhook(
-        wahaEvent({ id: "false_5521999999999@c.us_ABC123", body: "de Copacabana para o Maracanã" }),
-        noHeaders,
-        deps({ waha: waha.config }),
-      );
-
-      expect(res.status).toBe(200);
-      expect(waha.reactions).toEqual([
-        {
-          method: "PUT",
-          url: "https://waha.test/api/reaction",
-          headers: { "content-type": "application/json", "x-api-key": "secret-key" },
-          body: {
-            session: "default",
-            messageId: "false_5521999999999@c.us_ABC123",
-            reaction: RECEIVED_REACTION,
-          },
-        },
-      ]);
-      expect(waha.order).toEqual(["reaction", "sendText"]);
-    });
-
-    it("still sends the text reply when WAHA reaction fails", async () => {
-      const waha = fakeWaha({ failReaction: true });
-      const res = await handleWhatsAppWebhook(
-        wahaEvent({ body: "de Copacabana para o Maracanã" }),
-        noHeaders,
-        deps({ waha: waha.config }),
-      );
+      const { res, queues } = await run(waha, { subscribers: await optedIn() }, 1500);
+      await drain(queues);
 
       expect(res.status).toBe(200);
       expect(res.body.sent).toBe(true);
-      expect(waha.reactions).toHaveLength(1);
+      const [thinking, vehicle, done] = emojis(waha);
+      expect(emojis(waha)).toHaveLength(3);
+      expect(thinking).toBe(THINKING_REACTION);
+      expect(VEHICLE_REACTIONS).toContain(vehicle);
+      expect(done).toBe(DONE_REACTION);
+      expect(waha.order).toEqual(["reaction", "reaction", "sendText", "reaction"]);
+      expect(waha.reactions[0]).toEqual({
+        method: "PUT",
+        url: "https://waha.test/api/reaction",
+        headers: { "content-type": "application/json", "x-api-key": "secret-key" },
+        body: { session: "default", messageId: "false_5521999999999@c.us_ABC123", reaction: THINKING_REACTION },
+      });
+      expect(queues).toHaveLength(1);
+    });
+
+    it("sends the reply at once on a reply under 1s, then the vehicle and 👍 with a visible window each", async () => {
+      const waha = fakeWaha();
+      const { res, queues } = await run(waha, { subscribers: await optedIn() }, 200);
+
+      expect(res.body.sent).toBe(true);
+      expect(waha.order.slice(0, 2)).toEqual(["reaction", "sendText"]);
+      expect(emojis(waha)).not.toContain(DONE_REACTION);
+      await drain(queues);
+
+      const [thinking, vehicle, done] = emojis(waha);
+      expect(thinking).toBe(THINKING_REACTION);
+      expect(VEHICLE_REACTIONS).toContain(vehicle);
+      expect(done).toBe(DONE_REACTION);
+      expect(emojis(waha)).toHaveLength(3);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("still replies, with status 200, when every WAHA reaction fails", async () => {
+      const waha = fakeWaha({ failReaction: true });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { res, queues } = await run(waha, { subscribers: await optedIn() }, 1500);
+      await drain(queues);
+
+      expect(res.status).toBe(200);
+      expect(res.body.sent).toBe(true);
       expect(waha.sent).toHaveLength(1);
+      expect(emojis(waha)).toHaveLength(3);
+      for (const [, detail] of warn.mock.calls) {
+        expect(String(detail)).not.toMatch(/Copacabana|5521999999999|secret-key/);
+      }
+      warn.mockRestore();
+    });
+
+    it("replies without waiting for a WAHA reaction that hangs, then gives up after the short timeout", async () => {
+      const waha = fakeWaha({ hangReaction: true });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { res, queues } = await run(waha, { subscribers: await optedIn() }, 100);
+
+      expect(res.status).toBe(200);
+      expect(res.body.sent).toBe(true);
+      expect(emojis(waha)[0]).toBe(THINKING_REACTION);
+      expect(emojis(waha)).not.toContain(DONE_REACTION);
+
+      await drain(queues);
+      const [thinking, vehicle, done] = emojis(waha);
+      expect([thinking, done]).toEqual([THINKING_REACTION, DONE_REACTION]);
+      expect(VEHICLE_REACTIONS).toContain(vehicle);
+      expect(vi.getTimerCount()).toBe(0);
+      warn.mockRestore();
+    });
+
+    it("does not react to a passenger who has not opted in", async () => {
+      const waha = fakeWaha();
+      const { res, queues } = await run(waha, { subscribers: createMemorySubscriberStore() }, 1500);
+      await drain(queues);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(res.body.sent).toBe(true);
+      expect(waha.reactions).toEqual([]);
+    });
+
+    it("sends nothing to WAHA in a dry run", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      const queues: Promise<void>[] = [];
+      const pending = handleWhatsAppWebhook(
+        wahaEvent({ body: routeRequest }),
+        noHeaders,
+        deps({ chat: slowChat(1500), runAfterResponse: (task) => queues.push(task) }),
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      const res = await pending;
+
+      expect(res.body.sent).toBe(false);
+      expect(queues).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 
@@ -463,6 +598,7 @@ describe("WhatsApp webhook", () => {
       const waha = fakeWaha();
       const failing = {
         add: async () => {},
+        list: async () => [],
         remove: async () => {
           throw new Error("redis offline");
         },
@@ -474,6 +610,309 @@ describe("WhatsApp webhook", () => {
       );
       expect(res.status).toBe(200);
       expect(waha.sent[0]!.body.text).toBe(SUBSCRIPTION_FAILED);
+    });
+  });
+
+  describe("audio messages (voice notes and audio files)", () => {
+    const voicePayload = {
+      body: "",
+      hasMedia: true,
+      media: {
+        url: "http://localhost:3000/api/files/voice.ogg",
+        mimetype: "audio/ogg; codecs=opus",
+      },
+    };
+
+    it("downloads audio via waha.baseUrl with X-Api-Key, transcribes, routes and echoes transcript with external notice", async () => {
+      const { chat, inputs } = fakeChat();
+      const waha = fakeWaha();
+      const receivedMedia: DownloadedMedia[] = [];
+      const transcribe = async (audio: DownloadedMedia) => {
+        receivedMedia.push(audio);
+        return "de Copacabana\n  para o Maracanã";
+      };
+
+      const res = await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({ chat, waha: waha.config, transcribe }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body.sent).toBe(true);
+      expect(waha.downloads).toEqual([
+        {
+          method: "GET",
+          url: "https://waha.test/api/files/voice.ogg",
+          headers: { "x-api-key": "secret-key" },
+          redirect: "error",
+        },
+      ]);
+      expect(receivedMedia).toEqual([{ bytes: SAMPLE_OGG_BYTES, mediaType: "audio/ogg" }]);
+      expect(inputs).toEqual([
+        { channel: "whatsapp", userId: "5521999999999@c.us", text: "de Copacabana\n  para o Maracanã" },
+      ]);
+      expect(waha.sent).toHaveLength(1);
+      const replyText = waha.sent[0]!.body.text;
+      expect(replyText).toMatch(
+        /^🎙️ Entendi: "de Copacabana para o Maracanã"\n_Áudio transcrito por serviço externo\._\n\n/,
+      );
+      expect(replyText).toContain("2 opções de Copacabana para Maracanã");
+    });
+
+    it("detects voice notes via _data.type when mimetype is absent and preserves payload audio mediaType over octet-stream", async () => {
+      const receivedMedia: DownloadedMedia[] = [];
+      const waha = fakeWaha({
+        mediaResponse: () => new Response(SAMPLE_OGG_BYTES, { status: 200, headers: { "content-type": "application/octet-stream" } }),
+      });
+
+      await handleWhatsAppWebhook(
+        wahaEvent({
+          body: "",
+          hasMedia: true,
+          media: { url: "http://localhost:3000/api/files/ptt.ogg" },
+          _data: { type: "ptt" },
+        }),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          transcribe: async (audio) => {
+            receivedMedia.push(audio);
+            return "de Copacabana para o Maracanã";
+          },
+        }),
+      );
+
+      await handleWhatsAppWebhook(
+        wahaEvent({
+          body: "",
+          hasMedia: true,
+          media: { url: "http://localhost:3000/api/files/clip.m4a", mimetype: "AUDIO/MP4; charset=utf-8" },
+        }),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          transcribe: async (audio) => {
+            receivedMedia.push(audio);
+            return "de Copacabana para o Maracanã";
+          },
+        }),
+      );
+
+      expect(receivedMedia.map((m) => m.mediaType)).toEqual(["audio/ogg", "audio/mp4"]);
+    });
+
+    it("handles spoken avisar and parar commands with transcript echo and external notice", async () => {
+      const subscribers = createMemorySubscriberStore();
+      const { chat, inputs } = fakeChat();
+      const waha = fakeWaha();
+
+      await handleWhatsAppWebhook(
+        wahaEvent({ ...voicePayload, from: "5521988887777@c.us" }),
+        noHeaders,
+        deps({ chat, waha: waha.config, subscribers, transcribe: async () => "Avisar!" }),
+      );
+      expect(await subscribers.list()).toEqual(["5521988887777@c.us"]);
+      expect(waha.sent[0]!.body.text).toBe(
+        `🎙️ Entendi: "Avisar!"\n_Áudio transcrito por serviço externo._\n\n${OPT_IN_CONFIRMED}`,
+      );
+
+      await handleWhatsAppWebhook(
+        wahaEvent({ ...voicePayload, from: "5521988887777@c.us" }),
+        noHeaders,
+        deps({ chat, waha: waha.config, subscribers, transcribe: async () => "parar" }),
+      );
+      expect(await subscribers.list()).toEqual([]);
+      expect(waha.sent[1]!.body.text).toBe(
+        `🎙️ Entendi: "parar"\n_Áudio transcrito por serviço externo._\n\n${OPT_OUT_CONFIRMED}`,
+      );
+      expect(inputs).toEqual([]);
+    });
+
+    it("asks the passenger to write when media.url is missing", async () => {
+      const { chat, inputs } = fakeChat();
+      const waha = fakeWaha();
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ body: "", hasMedia: true, media: { mimetype: "audio/ogg; codecs=opus" } }),
+        noHeaders,
+        deps({ chat, waha: waha.config, transcribe: async () => "nunca" }),
+      );
+      expect(res.status).toBe(200);
+      expect(inputs).toEqual([]);
+      expect(waha.downloads).toEqual([]);
+      expect(waha.sent[0]!.body.text).toBe(AUDIO_FAILED);
+    });
+
+    it.each([404, 500])("asks the passenger to write when WAHA media download returns HTTP %i", async (status) => {
+      const { chat, inputs } = fakeChat();
+      const waha = fakeWaha({ mediaResponse: () => new Response("err", { status }) });
+      const res = await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({ chat, waha: waha.config, transcribe: async () => "nunca" }),
+      );
+      expect(res.status).toBe(200);
+      expect(inputs).toEqual([]);
+      expect(waha.sent[0]!.body.text).toBe(AUDIO_FAILED);
+    });
+
+    it.each([
+      "https://evil.test/steal.ogg",
+      "/etc/passwd",
+      "http://localhost:3000/api/files/../../etc/passwd",
+      "http://localhost:3000/api/files/%2e%2e/secret.ogg",
+      "file:///api/files/voice.ogg",
+    ])("rejects disallowed media URL %j without fetching it and asks the passenger to write", async (badUrl) => {
+      const { chat, inputs } = fakeChat();
+      const waha = fakeWaha();
+      const res = await handleWhatsAppWebhook(
+        wahaEvent({ body: "", hasMedia: true, media: { url: badUrl, mimetype: "audio/ogg" } }),
+        noHeaders,
+        deps({ chat, waha: waha.config, transcribe: async () => "nunca" }),
+      );
+      expect(res.status).toBe(200);
+      expect(inputs).toEqual([]);
+      expect(waha.downloads).toEqual([]);
+      expect(waha.sent[0]!.body.text).toBe(AUDIO_FAILED);
+    });
+
+    it("rejects oversized audio declared in Content-Length without calling the transcriber", async () => {
+      let transcribeCalls = 0;
+      const waha = fakeWaha({
+        mediaResponse: () =>
+          new Response(SAMPLE_OGG_BYTES, {
+            status: 200,
+            headers: { "content-type": "audio/ogg", "content-length": String(6 * 1024 * 1024) },
+          }),
+      });
+      const res = await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          transcribe: async () => {
+            transcribeCalls += 1;
+            return "nunca";
+          },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(transcribeCalls).toBe(0);
+      expect(waha.sent[0]!.body.text).toBe(AUDIO_FAILED);
+    });
+
+    it("rejects oversized streamed audio without Content-Length and cancels the stream", async () => {
+      let transcribeCalls = 0;
+      let cancelled = false;
+      const chunk = new Uint8Array(1024 * 1024);
+      const waha = fakeWaha({
+        mediaResponse: () => {
+          let emitted = 0;
+          const stream = new ReadableStream<Uint8Array>({
+            pull(controller) {
+              emitted += 1;
+              if (emitted <= 8) {
+                controller.enqueue(chunk);
+              } else {
+                controller.close();
+              }
+            },
+            cancel() {
+              cancelled = true;
+            },
+          });
+          return new Response(stream, { status: 200, headers: { "content-type": "audio/ogg" } });
+        },
+      });
+      const res = await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({
+          waha: waha.config,
+          transcribe: async () => {
+            transcribeCalls += 1;
+            return "nunca";
+          },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(cancelled).toBe(true);
+      expect(transcribeCalls).toBe(0);
+      expect(waha.sent[0]!.body.text).toBe(AUDIO_FAILED);
+    });
+
+    it("asks the passenger to write when transcribe is missing, throws, or returns empty", async () => {
+      const waha = fakeWaha();
+      const { chat, inputs } = fakeChat();
+
+      await handleWhatsAppWebhook(wahaEvent(voicePayload), noHeaders, deps({ chat, waha: waha.config }));
+      await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({
+          chat,
+          waha: waha.config,
+          transcribe: async () => {
+            throw new Error("quota exceeded");
+          },
+        }),
+      );
+      await handleWhatsAppWebhook(
+        wahaEvent(voicePayload),
+        noHeaders,
+        deps({ chat, waha: waha.config, transcribe: async () => "   " }),
+      );
+
+      expect(inputs).toEqual([]);
+      expect(waha.sent.map((s) => s.body.text)).toEqual([AUDIO_FAILED, AUDIO_FAILED, AUDIO_FAILED]);
+    });
+
+    it("never logs the transcript text on success or failure", async () => {
+      const secretTranscript = "SEGREDO_UNICO_DO_PASSAGEIRO_987654 de Copacabana para o Maracanã";
+      const spies = [
+        vi.spyOn(console, "log").mockImplementation(() => {}),
+        vi.spyOn(console, "info").mockImplementation(() => {}),
+        vi.spyOn(console, "warn").mockImplementation(() => {}),
+        vi.spyOn(console, "error").mockImplementation(() => {}),
+      ];
+      try {
+        const waha = fakeWaha();
+        await handleWhatsAppWebhook(
+          wahaEvent(voicePayload),
+          noHeaders,
+          deps({ waha: waha.config, transcribe: async () => secretTranscript }),
+        );
+        await handleWhatsAppWebhook(
+          wahaEvent(voicePayload),
+          noHeaders,
+          deps({
+            waha: waha.config,
+            transcribe: async () => {
+              throw new Error(`falhou com ${secretTranscript}`);
+            },
+          }),
+        );
+        await handleWhatsAppWebhook(
+          wahaEvent(voicePayload),
+          noHeaders,
+          deps({
+            waha: waha.config,
+            transcribe: async () => secretTranscript,
+            chat: async () => {
+              throw new Error(`erro contendo ${secretTranscript}`);
+            },
+          }),
+        );
+
+        const allLogged = spies
+          .flatMap((spy) => spy.mock.calls)
+          .flat()
+          .map((arg) => (arg instanceof Error ? `${arg.name} ${arg.message}` : String(arg)))
+          .join(" ");
+        expect(allLogged).not.toContain("SEGREDO_UNICO_DO_PASSAGEIRO_987654");
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
     });
   });
 });
@@ -528,5 +967,28 @@ describe("WhatsApp webhook with the real handleChatMessage (demo agent)", () => 
     );
     expect(res.body.chat?.status).toBe("need_destination");
     expect(res.body.replies?.[0]).toContain("Sua localização");
+  });
+
+  it("routes a transcribed voice note end-to-end through handleChatMessage and echoes the transcript", async () => {
+    const { chat } = realChat();
+    const waha = fakeWaha();
+    const res = await handleWhatsAppWebhook(
+      wahaEvent({
+        body: "",
+        hasMedia: true,
+        media: { url: "http://localhost:3000/api/files/rota.ogg", mimetype: "audio/ogg; codecs=opus" },
+      }),
+      noHeaders,
+      deps({
+        chat,
+        waha: waha.config,
+        transcribe: async () => "da Tijuca pra Lapa",
+      }),
+    );
+    expect(res.body.chat?.status).toBe("routes");
+    const text = waha.sent[0]!.body.text;
+    expect(text).toMatch(/^🎙️ Entendi: "da Tijuca pra Lapa"\n_Áudio transcrito por serviço externo\._\n\n/);
+    expect(text).toContain("de Tijuca para Lapa");
+    expect(text).toContain("fromName=Tijuca&toName=Lapa");
   });
 });

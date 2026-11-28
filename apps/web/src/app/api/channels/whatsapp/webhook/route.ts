@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAgentLinks } from "@/lib/chat/agent/chain";
 import { handleChatMessage } from "@/lib/chat/handle-chat";
 import { allowRequest, gatewayBudget } from "@/lib/chat/rate-limit";
@@ -5,6 +6,7 @@ import { getChatStore } from "@/lib/chat/store";
 import { getMessageDeduper } from "@/lib/channels/whatsapp/dedupe";
 import { appUrlFromEnv, isDryRun } from "@/lib/channels/whatsapp/env";
 import { getSubscriberStore } from "@/lib/channels/whatsapp/subscribers";
+import { createGeminiTranscriberFromEnv } from "@/lib/channels/whatsapp/transcribe";
 import { wahaConfigFromEnv } from "@/lib/channels/whatsapp/waha";
 import { handleWhatsAppWebhook } from "@/lib/channels/whatsapp/webhook";
 import { redisConfig } from "@/signals/closure-store";
@@ -26,12 +28,13 @@ function clientIp(request: Request): string {
 export async function POST(request: Request): Promise<Response> {
   const dryRun = isDryRun(request.url);
   const store = getChatStore();
+  const hasBudget = gatewayBudget(store);
   const ip = clientIp(request);
   const result = await handleWhatsAppWebhook(await request.text(), request.headers, {
     chat: (input) =>
       handleChatMessage(input, {
         store,
-        links: createAgentLinks(process.env, gatewayBudget(store)),
+        links: createAgentLinks(process.env, hasBudget),
         signalSource: process.env.TRANSIT_SIGNAL_URL?.trim() ? "remote" : "stub",
         log: (line) => console.info(`[whatsapp] ${line}`),
       }),
@@ -40,6 +43,9 @@ export async function POST(request: Request): Promise<Response> {
     hmacKey: dryRun ? undefined : process.env.WAHA_WEBHOOK_HMAC_KEY?.trim() || undefined,
     isFirstDelivery: getMessageDeduper(),
     subscribers: dryRun ? undefined : getSubscriberStore(),
+    transcribe: dryRun ? undefined : createGeminiTranscriberFromEnv(process.env, hasBudget),
+    // As reações (🤔 → veículo → 👍) seguem depois da resposta HTTP; sem o `after` a Vercel congela a função.
+    runAfterResponse: (task) => after(task),
     // O dry run é público: além do passageiro, limita também por IP.
     allow: async (userId) => {
       const checks = [allowRequest(store, `user:whatsapp:${userId}`)];
@@ -56,6 +62,7 @@ export async function GET(): Promise<Response> {
   return Response.json({
     channel: "whatsapp",
     wahaConfigured: Boolean(waha),
+    audioConfigured: Boolean(waha && process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()),
     session: waha?.session ?? null,
     hmacRequired: Boolean(process.env.WAHA_WEBHOOK_HMAC_KEY?.trim()),
     dedupe: redisConfig(process.env) ? "redis" : "memory",

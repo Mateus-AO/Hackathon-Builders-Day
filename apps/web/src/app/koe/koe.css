@@ -382,7 +382,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-row-click { font: inherit; }
 .koe-info { width: 22px; height: 22px; flex: none; border-radius: 11px; border: 1.5px solid var(--koe-text-3); background: transparent; color: var(--koe-text-3); font: italic 700 13px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; position: relative; }
 .koe-info::after { content: ""; position: absolute; inset: -11px; }
-.koe-info.on, .koe-info:hover { border-color: var(--koe-primary); background: var(--koe-primary); color: #fff; }
+.koe-info.on { border-color: var(--koe-primary); background: var(--koe-primary); color: #fff; }
+@media (hover: hover) { .koe-info:not(.on):hover { border-color: var(--koe-primary); color: var(--koe-primary-ink, var(--koe-primary)); } }
 .koe-balloon { position: relative; margin: 0 12px 12px 14px; padding: 10px 12px; border-radius: 12px; background: var(--koe-soft); color: var(--koe-text); font-size: 14px; line-height: 1.45; animation: koe-rise .2s ease-out both; }
 .koe-balloon::before { content: ""; position: absolute; top: -6px; left: 6px; border: 6px solid transparent; border-top: 0; border-bottom-color: var(--koe-soft); }
 :root[data-theme="dark"] .koe-balloon { background: var(--koe-chip); }
@@ -406,3 +407,44 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-stops-list { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .koe-stops-list li { position: relative; padding-left: 16px; font-size: 13px; color: var(--koe-text-2); }
 .koe-stops-list li::before { content: ""; position: absolute; left: 0; top: 4px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--line); background: var(--koe-surface); box-sizing: border-box; }
+
+/* Tema "Escuro": quase preto, por cima do Noite carioca */
+:root[data-theme="dark"][data-tone="black"] {
+  --koe-bg: #050506;
+  --koe-surface: #121214;
+  --koe-surface-2: #1a1a1d;
+  --koe-chip: #232327;
+  --koe-border: #26262b;
+  --koe-line: #34343a;
+  --koe-divider: #1e1e22;
+  --koe-text: #f2f2f4;
+  --koe-text-2: #c9c9cf;
+  --koe-text-3: #95959e;
+  --koe-soft: #d6d6ff;
+}
+:root[data-theme="dark"][data-tone="black"] .koe-header, :root[data-theme="dark"][data-tone="black"] .koe-hero { background: #0d0d10; border-bottom: 1px solid #222228; }
+.koe-seg.koe-seg-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.koe-seg-3 button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; padding: 0 4px; }
+.koe-theme-dot { width: 12px; height: 12px; border-radius: 6px; flex: none; box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
+.koe-theme-dot.claro { background: #ffffff; }
+.koe-theme-dot.neon { background: linear-gradient(135deg, #17183a 50%, #3e3efa 50%); }
+.koe-theme-dot.escuro { background: #050506; box-shadow: 0 0 0 1px #555; }
+
+/* Meus bairros: busca e próximos */
+.koe-bairro-search { display: flex; flex-direction: column; gap: 6px; }
+.koe-search-flat { box-shadow: 0 0 0 1px var(--koe-border); padding-right: 16px; }
+.koe-suggest { list-style: none; margin: 0; padding: 4px; background: var(--koe-surface); border-radius: 14px; box-shadow: 0 0 0 1px var(--koe-border); }
+.koe-suggest button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--koe-text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.koe-suggest button:hover, .koe-suggest button:focus-visible { background: var(--koe-chip); }
+.koe-suggest-add { font-size: 13px; color: var(--koe-primary-ink, var(--koe-primary)); }
+.koe-suggest-empty { padding: 10px 12px; font-size: 14px; color: var(--koe-text-3); }
+.koe-chip-remove { display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.koe-chip-remove button { width: 28px; height: 28px; border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 14px; }
+.koe-chip-remove svg { width: 16px; height: 16px; }
+.koe-near-head { display: flex; align-items: center; gap: 10px; }
+.koe-near-head h2 { font-size: 16px; }
+.koe-near .koe-balloon { margin: 0; }
+.koe-near-list { list-style: none; margin: 0; padding: 0; }
+.koe-near-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 8px 0; border-top: 1px solid var(--koe-divider); }
+.koe-near-list li:first-child { border-top: 0; }
+:root[data-theme="dark"] .koe-seg-3 button[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--koe-primary-ink); }

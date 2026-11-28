@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Assistente } from "./assistente";
-import { MODE_NAMES, WALKS, type Settings } from "./settings";
+import { MODE_NAMES, THEMES, WALKS, type Settings } from "./settings";
 import { Close, Simulado } from "./ui";
 
 export { DEFAULT_SETTINGS, MODE_NAMES, WALKS, type Settings } from "./settings";
@@ -16,10 +16,11 @@ const INFO = {
   avoid: "Quando um trecho passa por uma área com alerta de risco alto, o koé procura um caminho que desvie dela e mostra as duas opções.",
   walk: "O koé dá preferência a rotas em que a caminhada, somando todos os trechos a pé, cabe nesse tempo. Se nenhuma couber, ele mostra a melhor opção e avisa quanto você vai andar.",
   modes: "O koé só monta rotas com os transportes marcados aqui.",
-  access: "Dá preferência a estações com elevador ou rampa e a ônibus com piso baixo. Esses dados vêm do GTFS oficial: o campo de acessibilidade de cada parada e de cada viagem. Onde a informação não existir, a rota mostra um aviso. Ainda não vale nesta versão de demonstração.",
+  access: "Dá preferência a estações com elevador ou rampa e a ônibus com piso baixo, sem escadas no caminho. Quando não tivermos certeza da acessibilidade de uma parada, a rota avisa.",
   bairros: "Os avisos e as áreas de risco mostrados no app se concentram nesses bairros e nos vizinhos deles.",
   nearRoutes: "Inclui também os bairros por onde suas rotas salvas passam. Por exemplo, Flamengo, Catete e Glória no caminho de Botafogo para a Lapa.",
-  dark: "Fundo azul-noite, mais confortável à noite. As cores das linhas e dos alertas continuam as oficiais.",
+  theme: "Claro é o padrão. Noite carioca deixa o fundo azul-noite com o roxo do koé em destaque. Escuro usa um fundo quase preto, que cansa menos a vista e gasta menos bateria. As cores das linhas e dos alertas continuam as oficiais em todos.",
+  nearby: "Além dos bairros que você marcou, o koé também avisa sobre os bairros vizinhos a eles.",
   push: "Avisos do koé direto na tela do celular, além do WhatsApp.",
   bigText: "Aumenta o tamanho das letras em todo o app, para quem lê melhor com fonte grande.",
   loc: "Usa o GPS para mostrar pontos perto de você e para servir de origem quando você não disser de onde sai.",
@@ -181,6 +182,7 @@ export function Ajustes({ settings, onChange, onBairros, bairros }: { settings: 
                 ›
               </span>
             </Row>
+            {sw("nearby", "Incluir bairros vizinhos", INFO.nearby)}
             {sw("nearRoutes", "Incluir bairros no caminho das minhas rotas", INFO.nearRoutes)}
           </div>
         </section>
@@ -190,7 +192,17 @@ export function Ajustes({ settings, onChange, onBairros, bairros }: { settings: 
             <h2>App</h2>
           </div>
           <div className="koe-group-body">
-            {sw("dark", "Tema escuro", INFO.dark)}
+            <Row label="Tema" info={INFO.theme} />
+            <div className="koe-row-pad">
+              <div className="koe-seg koe-seg-3" role="group" aria-label="Tema">
+                {THEMES.map((t) => (
+                  <button key={t.id} type="button" aria-pressed={s.theme === t.id} onClick={() => onChange({ ...s, theme: t.id })}>
+                    <span className={`koe-theme-dot ${t.id}`} aria-hidden="true" />
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {sw("bigText", "Letras maiores", INFO.bigText)}
             {sw("push", "Notificações no celular", INFO.push)}
             {sw("loc", "Usar minha localização", INFO.loc)}
