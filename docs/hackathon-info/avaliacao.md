@@ -86,6 +86,15 @@ O jurado testa o exemplo do README no papel do usuário indicado e julga o forma
 | 2 | Narrativa fraca; demo gravada escondendo problemas. |
 | 1 | Sem narrativa; demo falhou ou não houve; estourou o tempo. |
 
+## Esclarecimentos da abertura sobre os critérios
+
+Pontos adicionais explicados pela organização na abertura (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)):
+
+- **Impacto Real (30 pontos):** critério duplo que mede quão pronto o produto está para ser ligado amanhã funcionando e qual o impacto real gerado.
+- **Fluxo Agêntico (20 pontos):** usar agentes de IA apenas para construir o código não garante nota aqui; os agentes precisam atuar em produção dentro da aplicação (tratando dados ou interagindo em operação).
+- **Engenharia (15 pontos):** a avaliação técnica conta também com ajuda de IA, observando se a arquitetura foi pensada, é escalável e se integra a outros sistemas, em contraste com código gerado sem critério.
+- **Perguntas do júri (Q&A):** além da apresentação de 6 minutos, há 4 minutos de perguntas sobre o projeto; quem apresenta sem entender o que construiu perde pontos.
+
 ## Pontos ambíguos na fonte
 
 - **Critério Apresentação na seleção dos finalistas:** [README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md) diz que os jurados selecionam 5 finalistas após testar o deploy e avaliar os repositórios, e que esses 5 finalistas apresentam às 18h30. A fonte não explicita se a pré-seleção considera apenas os 5 primeiros critérios (90 pontos) ou se o vídeo demo opcional entra nessa etapa.

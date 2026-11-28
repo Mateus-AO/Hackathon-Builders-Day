@@ -4,9 +4,10 @@ Fontes: [README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/READ
 
 ## Regras gerais
 
-1. **O projeto começa no evento.** O repositório deve ser criado e o primeiro commit feito depois das 10h de 28/11/2026. Bibliotecas, frameworks, APIs e modelos preexistentes podem ser usados, mas a lógica do projeto é construída no dia.
+1. **O projeto começa no evento.** O repositório deve ser criado e o primeiro commit feito depois das 10h de 28/11/2026. Bibliotecas, frameworks, APIs e modelos preexistentes podem ser usados, mas a lógica do projeto é construída no dia. O último commit também deve acontecer até as 17h30; nem o time nem agentes podem fazer commit após o prazo (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)).
 2. **Projeto inédito.** Não pode ter sido apresentado em outro hackathon, aceleradora ou demo day.
-3. **Uma entrega por time.** Times de até 4 pessoas entregam um único projeto, enviando os links do repositório e do deploy pelo [formulário de entrega](https://docs.google.com/forms/d/e/1FAIpQLSdBs-RZyUduOSETvLcDPThAwruipFZmi1lCkE7s1FHh0KYNcQ/viewform?usp=publish-editor). Entregas progressivas são aceitas e vale a versão mais recente até o prazo.
+3. **Uma entrega por time.** Participação solo ou em times de até 4 pessoas (participação solo confirmada na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)). Cada time entrega um único projeto, enviando os links do repositório e do deploy pelo [formulário de entrega](https://docs.google.com/forms/d/e/1FAIpQLSdBs-RZyUduOSETvLcDPThAwruipFZmi1lCkE7s1FHh0KYNcQ/viewform?usp=publish-editor). Mesmo que o time explore as duas trilhas durante o dia, apenas um projeto é entregue e avaliado pelos jurados (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)). Entregas progressivas são aceitas e vale a versão mais recente até o prazo.
+   - Nota para o nosso time: este repositório em formato monorepo (`apps/server`, `apps/app`, `apps/web`) conta como um único projeto entregue.
 4. **Prazo final: 17h30.** Entregas após esse horário são desconsideradas.
 5. **Repositório público no GitHub.** Necessário para os jurados revisarem o código e o histórico de commits. Pode virar privado depois do encerramento.
 6. **Deploy obrigatório em todas as trilhas.** Link do produto em funcionamento entregue até 17h30 e acessível até o fim da avaliação. Uma pessoa de fora do time precisa conseguir testar o fluxo principal no próprio computador, sem ajuda da equipe.
@@ -43,7 +44,7 @@ Tabela transcrita de [README.md](https://github.com/jucmaluco/builders-day-rio/b
 A fonte lista explicitamente os seguintes motivos de desclassificação ou desconsideração:
 
 - **Desenvolvimento anterior:** evidência de desenvolvimento antes das 10h de 28/11/2026 ([README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md), regra 1).
-- **Atraso na entrega:** envio após as 17h30 é desconsiderado ([README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md), regra 4).
+- **Atraso na entrega ou commit tardio:** envio após as 17h30 é desconsiderado ([README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md), regra 4), e fazer commit após as 17h30 (inclusive por agente) desclassifica o time (dito na abertura, [transcrição automática](https://anjo.chat/hackathon/builders-day-1565/transcript)).
 - **Ausência de deploy funcional:** inclusive entregas que rodam apenas em `localhost` ([README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md), regra 6).
 - **Resultado simulado como ao vivo:** resultado fixo no código apresentado como se fosse ao vivo ([README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/README.md), regra 6).
 - **Vazamento de gabarito na Trilha Prefeitura do Rio:** tentar descobrir as datas reais dos casos principal/adicional ou buscar as chegadas na API ([mobilidade/README.md](https://github.com/jucmaluco/builders-day-rio/blob/main/mobilidade/README.md)).
