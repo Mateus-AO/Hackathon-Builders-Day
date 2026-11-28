@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { Closure, EventKind, EventRecord, LatLng, SegmentMode } from "@/domain/types";
+import type { Closure, EventKind, EventRecord, HumanVerdict, LatLng, SegmentMode } from "@/domain/types";
 import { KoeLogo } from "../koe/logo";
 import {
   ApiError,
@@ -24,6 +24,7 @@ import {
   buildDecisionBody,
   buildManualEventBody,
   CLOSURE_KIND_LABEL,
+  CSV_COLUMN_LABEL,
   DEFAULT_RADIUS_METERS,
   EVENT_KINDS,
   evidenceToRio,
@@ -32,13 +33,15 @@ import {
   initialDecisionDraft,
   isReplayEvent,
   KIND_LABEL,
+  mapUrl,
   MAX_RADIUS_METERS,
   MODE_LABEL,
+  nearestPlace,
   percent,
   previewFinalText,
   replaySteps,
-  RIO_PRESETS,
   SEGMENT_MODES,
+  sortQueue,
   triageSource,
   VERDICT_LABEL,
   MANUAL_DETECTOR,
@@ -93,18 +96,28 @@ const PlacesContext = createContext<PlaceOption[]>([]);
 const SESSION_KEY = "koe-gestor-session";
 
 type PageId = "fila" | "detectar" | "interdicoes" | "avisos" | "exportar" | "conta";
-const NAV: { id: PageId; label: string; icon: string }[] = [
-  { id: "fila", label: "Fila de eventos", icon: "M4 6h16M4 12h10M4 18h6M15 17l2 2 4-4" },
-  { id: "detectar", label: "Detectar e cadastrar", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M11 8v6M8 11h6" },
-  { id: "interdicoes", label: "Interdições", icon: "M12 3 2.5 20h19L12 3zM12 10v4M12 17h.01" },
-  { id: "avisos", label: "Avisos publicados", icon: "M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8" },
-  { id: "exportar", label: "Exportar (Trilha 1)", icon: "M12 3v12M7 10l5 5 5-5M4 21h16" },
-  { id: "conta", label: "Conta e aparência", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
+const NAV: { id: PageId; label: string; short: string; icon: string }[] = [
+  { id: "fila", label: "Fila de eventos", short: "Fila", icon: "M4 6h16M4 12h10M4 18h6M15 17l2 2 4-4" },
+  { id: "detectar", label: "Detectar e cadastrar", short: "Detectar", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3M11 8v6M8 11h6" },
+  { id: "interdicoes", label: "Interdições", short: "Interdições", icon: "M12 3 2.5 20h19L12 3zM12 10v4M12 17h.01" },
+  { id: "avisos", label: "Avisos publicados", short: "Avisos", icon: "M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8a5 5 0 0 1 0 8" },
+  { id: "exportar", label: "Exportar (Trilha 1)", short: "Exportar", icon: "M12 3v12M7 10l5 5 5-5M4 21h16" },
+  { id: "conta", label: "Conta e aparência", short: "Conta", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" },
 ];
 
 const NavIcon = ({ d }: { d: string }) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );
+
+/** Faixa fixa em toda largura: o replay nunca pode ser confundido com a operação ao vivo. */
+function ReplayBar({ always }: { always?: boolean }) {
+  return (
+    <p className={`g-replay-bar${always ? " always" : ""}`} role="note">
+      <strong>Replay</strong>
+      <span>sábado 21/11/2026 · não é a operação ao vivo</span>
+    </p>
+  );
+}
 
 function usePage(): PageId {
   const [page, setPage] = useState<PageId>("fila");
@@ -194,10 +207,13 @@ function Login({ onLogin }: { onLogin: (user: string) => void }) {
   }
 
   return (
-    <div className="g-shell g-login-page">
+    <div className="g-shell">
+      <ReplayBar always />
+      <div className="g-login-page">
       <form className="g-login" onSubmit={submit}>
         <div className="g-login-brand"><KoeLogo height={40} color="var(--koe-primary)" /><span>Gestor Público</span></div>
         <h1>Entrar no painel da Prefeitura</h1>
+        <p className="g-lede">Sessão do replay de sábado, 21/11/2026.</p>
         <p className="g-muted">Acesso para operadores. Seu usuário vira o nome do operador em cada decisão registrada.</p>
         <label className="g-field"><span>Usuário</span>
           <input autoComplete="username" required minLength={2} maxLength={60} value={user} onChange={(e) => setUser(e.target.value)} placeholder="ana.souza" />
@@ -206,12 +222,14 @@ function Login({ onLogin }: { onLogin: (user: string) => void }) {
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         <label className="g-field"><span>Token do gestor</span>
-          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GESTOR_TOKEN da Prefeitura" />
+          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Token que a SMTR passou para o hackathon" />
         </label>
         <FormError error={error} />
         <button type="submit" className="g-primary" disabled={busy}>{busy ? "Conferindo…" : "Entrar"}</button>
-        <p className="g-muted small">Tudo é conferido no servidor. A sessão dura 12 horas e o token não fica salvo no navegador. <Link href="/">Voltar ao app do passageiro</Link></p>
+        <p className="g-muted small">Tudo é conferido no servidor. A sessão dura 12 horas e o token não fica salvo no navegador.</p>
+        <Link className="g-secondary g-linkbtn" href="/">Voltar ao app do passageiro</Link>
       </form>
+      </div>
     </div>
   );
 }
@@ -267,25 +285,32 @@ function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark
 
   return (
     <div className="g-shell">
-      <header className="g-topbar">
-        <a className="g-brand" href="#fila"><KoeLogo height={30} /><span>Gestor Público</span></a>
-        <span className="g-replay-pill" role="status"><strong>Replay</strong> GPS gravado de sáb., 21/11/2026 · {SOURCE}</span>
-        <div className="g-user">
-          <span className="g-avatar" aria-hidden="true">{operator[0]?.toUpperCase()}</span>
-          <span className="g-user-name">{operator}</span>
-          <button type="button" className="g-ghost" onClick={onLogout}>Sair</button>
-        </div>
-      </header>
+      <div className="g-head">
+        <header className="g-topbar">
+          <a className="g-brand" href="#fila"><KoeLogo height={30} /><span>Gestor Público</span></a>
+          <span className="g-replay-pill"><strong>Replay</strong> sáb., 21/11/2026 · não é a operação ao vivo · GPS gravado, {SOURCE}</span>
+          <div className="g-user">
+            <span className="g-avatar" role="img" aria-label={`Operador ${operator}`}>{operator[0]?.toUpperCase()}</span>
+            <span className="g-user-name">{operator}</span>
+            <button type="button" className="g-ghost" onClick={onLogout}>Sair</button>
+          </div>
+        </header>
+        <ReplayBar />
+      </div>
 
       <div className="g-app">
         <nav className="g-nav" aria-label="Seções do painel">
-          {NAV.map((n) => (
-            <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined}>
-              <NavIcon d={n.icon} />
-              <span>{n.label}</span>
-              {!!counts[n.id] && <span className={`g-nav-count${n.id === "fila" ? " hot" : ""}`}>{counts[n.id]}</span>}
-            </a>
-          ))}
+          {NAV.map((n) => {
+            const count = counts[n.id];
+            return (
+              <a key={n.id} href={`#${n.id}`} aria-current={page === n.id ? "page" : undefined} aria-label={count ? `${n.label}, ${count}` : n.label}>
+                <NavIcon d={n.icon} />
+                <span className="g-nav-long" aria-hidden="true">{n.label}</span>
+                <span className="g-nav-short" aria-hidden="true">{n.short}</span>
+                {!!count && <span className={`g-nav-count${n.id === "fila" ? " hot" : ""}`} aria-hidden="true">{count}</span>}
+              </a>
+            );
+          })}
           <p className="g-nav-foot">Toda publicação passa por uma pessoa. Detecção sobre GPS gravado (replay).</p>
         </nav>
 
@@ -307,25 +332,16 @@ function Console({ operator, dark, onTheme, onLogout }: { operator: string; dark
           {page === "interdicoes" && <ClosuresPanel closures={closures} operator={operator} perform={perform} onDone={refresh} />}
           {page === "avisos" && <AlertsPanel alerts={alerts} />}
           {page === "exportar" && <ExportPanel events={events} />}
-          {page === "conta" && (
-            <Panel kicker="Conta" title={operator}>
-              <p className="g-muted" style={{ margin: 0 }}>Este nome vai na coluna <code>operador</code> do decisoes.csv em cada decisão sua.</p>
-              <div className="g-row">
-                <button type="button" className="g-secondary" onClick={onTheme}>{dark ? "Usar tema claro" : "Usar tema escuro"}</button>
-                <Link className="g-secondary g-linkbtn" href="/">Abrir o app do passageiro</Link>
-                <button type="button" className="g-danger" onClick={onLogout}>Sair</button>
-              </div>
-            </Panel>
-          )}
+          {page === "conta" && <AccountPanel operator={operator} dark={dark} onTheme={onTheme} />}
         </main>
       </div>
     </div>
   );
 }
 
-function Panel({ title, kicker, children, actions }: { title: string; kicker?: string; children: ReactNode; actions?: ReactNode }) {
+function Panel({ title, kicker, children, actions, className }: { title: string; kicker?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <section className="g-panel">
+    <section className={`g-panel${className ? ` ${className}` : ""}`}>
       <div className="g-panel-head">
         <div>
           {kicker && <p className="g-kicker">{kicker}</p>}
@@ -335,6 +351,28 @@ function Panel({ title, kicker, children, actions }: { title: string; kicker?: s
       </div>
       {children}
     </section>
+  );
+}
+
+function AccountPanel({ operator, dark, onTheme }: { operator: string; dark: boolean; onTheme: () => void }) {
+  return (
+    <Panel kicker="Conta" title="Conta e aparência">
+      <dl className="g-account">
+        <div><dt>Operador</dt><dd>{operator}</dd></div>
+        <div><dt>Sessão</dt><dd>Dura 12 horas e vale para este navegador.</dd></div>
+        <div><dt>Registro</dt><dd>Seu nome vai na coluna <code>operador</code> do decisoes.csv em cada decisão.</dd></div>
+      </dl>
+      <div className="g-field">
+        <span id="g-theme-label">Aparência</span>
+        <div className="g-seg" role="group" aria-labelledby="g-theme-label">
+          <button type="button" className="g-segbtn" aria-pressed={!dark} onClick={() => dark && onTheme()}>Tema claro</button>
+          <button type="button" className="g-segbtn" aria-pressed={dark} onClick={() => !dark && onTheme()}>Tema escuro</button>
+        </div>
+      </div>
+      <div className="g-row">
+        <Link className="g-secondary g-linkbtn" href="/">Abrir o app do passageiro</Link>
+      </div>
+    </Panel>
   );
 }
 
@@ -381,9 +419,9 @@ function DetectPanel({ replay, perform, onDone }: { replay: ReplayWindow | null;
   }
 
   return (
-    <Panel kicker="Nível 2 · Replay" title="Rodar detecção no GPS gravado">
+    <Panel kicker="Replay" title="Rodar detecção no GPS gravado">
       <p className="g-help">
-        O detector <code>regras-gps-v1</code> lê o GPS da SMTR até o instante escolhido e a IA tria cada candidato.
+        O detector lê o GPS gravado da SMTR até o instante escolhido e a IA tria cada candidato.
         Janela: {replay ? `${formatRioClock(replay.from)} a ${formatRioClock(replay.to)} de sáb., 21/11` : "carregando…"} (horário simulado).
       </p>
       <div className="g-row">
@@ -579,8 +617,9 @@ function ManualEventPanel({ perform, onDone }: { perform: Perform; onDone: () =>
   }
 
   return (
-    <Panel kicker="Nível 2 · Operador" title="Cadastrar evento manual"
+    <Panel kicker="Operador" title="Cadastrar evento manual"
       actions={<button type="button" className="g-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Fechar" : "Novo evento"}</button>}>
+      {!open && <p className="g-muted g-lede-sm">Relato de câmera ou do operador. A IA tria antes de publicar.</p>}
       {saved && <p className="g-banner ok" role="status">{saved}</p>}
       {open && (
         <form className="g-form" onSubmit={submit}>
@@ -626,46 +665,105 @@ function ManualEventPanel({ perform, onDone }: { perform: Perform; onDone: () =>
 type QueueFilter = "todos" | "pendentes" | "decididos";
 const FILTER_LABEL: Record<QueueFilter, string> = { todos: "Todos", pendentes: "Pendentes", decididos: "Decididos" };
 
+/** O que o operador acabou de registrar, para o banner de sucesso da fila. */
+type Registered = { operator: string; verdict: HumanVerdict; published: string };
+
 function EventQueue({ events, operator, perform, onDone }: { events: EventRecord[] | null; operator: string; perform: Perform; onDone: () => Promise<void> }) {
   const [filter, setFilter] = useState<QueueFilter>("pendentes");
   const [selected, setSelected] = useState<string | null>(null);
+  /** Só vale em telas estreitas (CSS): "detail" mostra o evento em tela cheia no lugar da lista. */
+  const [view, setView] = useState<"list" | "detail">("list");
+  const [registered, setRegistered] = useState<Registered | null>(null);
+  const [focusNext, setFocusNext] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const scrollBefore = useRef(0);
+
   const all = events ?? [];
   const counts: Record<QueueFilter, number> = {
     todos: all.length,
     pendentes: all.filter((r) => !r.decision).length,
     decididos: all.filter((r) => r.decision).length,
   };
-  const shown = all
-    .filter((r) => (filter === "todos" ? true : filter === "pendentes" ? !r.decision : Boolean(r.decision)))
-    .sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || b.event.confidence - a.event.confidence);
+  const urgent = all.filter((r) => !r.decision && r.triage.recommendation === "avisar").length;
+  const shown = sortQueue(all).filter((r) => (filter === "todos" ? true : filter === "pendentes" ? !r.decision : Boolean(r.decision)));
   const current = shown.find((r) => r.event.id === selected) ?? shown[0];
 
+  function open(id: string) {
+    scrollBefore.current = window.scrollY;
+    setSelected(id);
+    setView("detail");
+    window.scrollTo(0, 0);
+  }
+  function back() {
+    setView("list");
+    requestAnimationFrame(() => {
+      window.scrollTo(0, scrollBefore.current);
+      listRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+    });
+  }
+
+  async function registeredDecision(info: Registered) {
+    setRegistered(info);
+    setView("list");
+    await onDone();
+    setFocusNext(true);
+  }
+
+  // Depois de registrar: foco no próximo pendente (ou no banner, se a fila zerou).
+  useEffect(() => {
+    if (!focusNext) return;
+    setFocusNext(false);
+    const next = shown.find((r) => !r.decision);
+    window.scrollTo(0, 0);
+    if (next) {
+      setSelected(next.event.id);
+      listRef.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(next.event.id)}"]`)?.focus();
+    } else noticeRef.current?.focus();
+  }, [focusNext, shown]);
+
   return (
-    <Panel kicker="Nível 3 · Triagem" title="Fila de eventos">
-      <p className="g-muted" style={{ margin: 0 }}>
-        Cada evento é um candidato: o detector achou algo no GPS (ou um operador relatou), a IA leu a evidência e sugeriu avisar ou não. Você decide o que chega ao passageiro.
-      </p>
-      <div className="g-tabs" role="tablist" aria-label="Filtro da fila">
-        {(Object.keys(FILTER_LABEL) as QueueFilter[]).map((f) => (
-          <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>
-            {FILTER_LABEL[f]} <span className="g-count">{counts[f]}</span>
-          </button>
-        ))}
+    <Panel kicker="Triagem" title="Fila de eventos" className={`view-${view}`}>
+      <div className="g-qhead">
+        <p className="g-lede-sm">
+          {counts.pendentes === 0
+            ? "Nenhum evento pendente."
+            : <><strong>{counts.pendentes} {counts.pendentes === 1 ? "pendente" : "pendentes"}</strong>{urgent > 0 ? <>, {urgent} com a IA recomendando avisar (no topo da lista).</> : "."}</>}
+          {" "}Abra um evento, leia a sugestão da IA e decida o que chega ao passageiro.
+        </p>
+        {registered && (
+          <div className="g-banner ok g-registered" role="status" tabIndex={-1} ref={noticeRef}>
+            <p>
+              <strong>Decisão de {registered.operator} registrada: {VERDICT_LABEL[registered.verdict]}.</strong>{" "}
+              {registered.published ? <>Aviso publicado: “{registered.published}” <a href="#avisos">Ver avisos publicados</a></> : "Nada foi publicado ao passageiro."}
+            </p>
+            <button type="button" className="g-link" onClick={() => setRegistered(null)}>Fechar</button>
+          </div>
+        )}
+        <div className="g-tabs" role="group" aria-label="Filtro da fila">
+          {(Object.keys(FILTER_LABEL) as QueueFilter[]).map((f) => (
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {FILTER_LABEL[f]} <span className="g-count">{counts[f]}</span>
+            </button>
+          ))}
+        </div>
       </div>
       {events === null ? (
-        <p className="g-muted">Carregando eventos…</p>
+        <div className="g-skeletons" role="status" aria-label="Carregando eventos">
+          {[0, 1, 2].map((i) => <span key={i} className="g-skeleton" />)}
+        </div>
       ) : shown.length === 0 ? (
         <p className="g-empty">
-          {filter === "pendentes" ? <>Nada pendente. <a href="#detectar">Rode a detecção no replay ou cadastre um evento</a>.</> : "Nenhum evento aqui."}
+          {filter === "pendentes" ? <>Nada pendente. <a className="g-emptylink" href="#detectar">Rodar a detecção no replay ou cadastrar um evento</a></> : "Nenhum evento aqui."}
         </p>
       ) : (
-        <div className="g-queue">
-          <ul className="g-qlist" aria-label="Eventos">
+        <div className={`g-queue view-${view}`}>
+          <ul className="g-qlist" aria-label="Eventos" ref={listRef}>
             {shown.map((r) => {
               const replay = isReplayEvent(r.event);
               return (
                 <li key={r.event.id}>
-                  <button type="button" className="g-qitem" aria-current={current?.event.id === r.event.id} onClick={() => setSelected(r.event.id)}>
+                  <button type="button" className="g-qitem" data-event-id={r.event.id} aria-current={current?.event.id === r.event.id} onClick={() => open(r.event.id)}>
                     <span className="g-qitem-top">
                       <span className={`g-kind k-${r.event.kind}`}>{KIND_LABEL[r.event.kind]}</span>
                       {r.event.line && <span className="g-line">Linha {r.event.line}</span>}
@@ -686,7 +784,15 @@ function EventQueue({ events, operator, perform, onDone }: { events: EventRecord
               );
             })}
           </ul>
-          {current && <EventCard key={current.event.id} record={current} operator={operator} perform={perform} onDone={onDone} />}
+          {current && (
+            <div className="g-detail-wrap">
+              <button type="button" className="g-back" onClick={back}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+                Voltar à fila
+              </button>
+              <EventCard key={current.event.id} record={current} operator={operator} perform={perform} onRegistered={registeredDecision} />
+            </div>
+          )}
         </div>
       )}
     </Panel>
@@ -701,23 +807,22 @@ const RULE_TEXT: Partial<Record<EventKind, string>> = {
   desvio: "Um ônibus ficou a mais de 300 m do traçado oficial por 5 min ou mais.",
 };
 
-function EventCard({ record, operator, perform, onDone }: { record: EventRecord; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+function EventCard({ record, operator, perform, onRegistered }: { record: EventRecord; operator: string; perform: Perform; onRegistered: (info: Registered) => Promise<void> }) {
   const { event, triage, decision } = record;
   const replay = isReplayEvent(event);
   const source = triageSource(triage.model);
 
   return (
-    <article className={`g-card g-detail${decision ? " decided" : ""}`} aria-label={`Evento ${event.id}`}>
+    <article className={`g-card g-detail${decision ? " decided" : ""}`} aria-label={`Evento: ${event.description}`}>
       <div className="g-card-top">
         <span className={`g-kind k-${event.kind}`}>{KIND_LABEL[event.kind]}</span>
         {event.line && <span className="g-line">Linha {event.line}</span>}
-        <span className="g-id">{event.id}</span>
       </div>
       <h3 className="g-detail-title">{event.description}</h3>
 
       <ol className="g-steps" aria-label="Como este evento chegou aqui">
         <li>
-          <span className="g-step-n">1</span>
+          <span className="g-step-n" aria-hidden="true">1</span>
           <div>
             <h4>De onde veio</h4>
             {replay ? (
@@ -728,11 +833,11 @@ function EventCard({ record, operator, perform, onDone }: { record: EventRecord;
           </div>
         </li>
         <li>
-          <span className="g-step-n">2</span>
+          <span className="g-step-n" aria-hidden="true">2</span>
           <div>
             <h4>Por que virou evento</h4>
             {replay ? (
-              <p>O detector <code>{event.detector}</code> disparou a regra de {KIND_LABEL[event.kind].toLowerCase()}: {RULE_TEXT[event.kind] ?? "regra do detector."}</p>
+              <p>O detector disparou a regra de {KIND_LABEL[event.kind].toLowerCase()}: {RULE_TEXT[event.kind] ?? "regra do detector."}</p>
             ) : (
               <p>Cadastro manual: entra como fato relatado, com confiança 100%.</p>
             )}
@@ -741,17 +846,22 @@ function EventCard({ record, operator, perform, onDone }: { record: EventRecord;
               <div><dt>Confiança do detector</dt><dd>{percent(event.confidence)}</dd></div>
               {event.vehicleId && <div><dt>Veículo</dt><dd>{event.vehicleId}</dd></div>}
               {event.stopId && <div><dt>Parada</dt><dd>{event.stopId}</dd></div>}
-              {event.location && <div><dt>Local</dt><dd>{event.location.lat.toFixed(5)}, {event.location.lng.toFixed(5)}</dd></div>}
+              {event.location && <div><dt>Local</dt><dd><a href={mapUrl(event.location)} target="_blank" rel="noopener noreferrer">Ver no mapa<span className="g-sr"> (abre em nova aba)</span></a></dd></div>}
             </dl>
+            <details className="g-tech">
+              <summary>Detalhe técnico</summary>
+              <p>
+                <code>{event.id}</code> · detector <code>{event.detector}</code> · triagem <code>{triage.model}</code>
+              </p>
+            </details>
           </div>
         </li>
         <li>
-          <span className="g-step-n">3</span>
+          <span className="g-step-n" aria-hidden="true">3</span>
           <div className={`g-triage${source.isAi ? " ai" : " rule"}`}>
             <h4>{source.isAi ? "O que a IA sugere" : "O que a regra sugere (nenhum modelo respondeu)"}</h4>
             <div className="g-triage-head">
               <span className="g-triage-badge">{source.label}</span>
-              <code title="triage.model">{triage.model}</code>
               <span className={`g-rec ${triage.recommendation}`}>{triage.recommendation === "avisar" ? "Recomenda avisar" : "Recomenda não avisar"}</span>
               <span className="g-muted">confiança {percent(triage.confidence)} · avaliado {formatRioClock(triage.evaluatedAt)} (hora real)</span>
             </div>
@@ -760,7 +870,7 @@ function EventCard({ record, operator, perform, onDone }: { record: EventRecord;
           </div>
         </li>
         <li>
-          <span className="g-step-n">4</span>
+          <span className="g-step-n" aria-hidden="true">4</span>
           <div>
             <h4>{decision ? "Decisão do operador" : "Sua decisão"}</h4>
             {decision ? (
@@ -770,7 +880,7 @@ function EventCard({ record, operator, perform, onDone }: { record: EventRecord;
                 {decision.closureId && <p className="g-muted">Interdição criada: <code>{decision.closureId}</code></p>}
               </div>
             ) : (
-              <DecisionForm record={record} operator={operator} perform={perform} onDone={onDone} />
+              <DecisionForm record={record} operator={operator} perform={perform} onRegistered={onRegistered} />
             )}
           </div>
         </li>
@@ -779,22 +889,32 @@ function EventCard({ record, operator, perform, onDone }: { record: EventRecord;
   );
 }
 
-function DecisionForm({ record, operator, perform, onDone }: { record: EventRecord; operator: string; perform: Perform; onDone: () => Promise<void> }) {
+const VERDICT_CHOICES: { verdict: HumanVerdict; label: string }[] = [
+  { verdict: "aceitou", label: "Aceitar" },
+  { verdict: "ajustou", label: "Ajustar texto" },
+  { verdict: "rejeitou", label: "Rejeitar" },
+];
+
+function DecisionForm({ record, operator, perform, onRegistered }: { record: EventRecord; operator: string; perform: Perform; onRegistered: (info: Registered) => Promise<void> }) {
   const [draft, setDraft] = useState<DecisionDraft>(() => initialDecisionDraft(record));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const groupName = useId();
   const { triage, event } = record;
 
-  const preview = previewFinalText({
-    verdict: draft.verdict,
-    recommendation: triage.recommendation,
-    suggestedText: triage.suggestedText,
-    description: event.description,
-    text: draft.text,
-  });
+  const preview = draft.verdict
+    ? previewFinalText({
+        verdict: draft.verdict,
+        recommendation: triage.recommendation,
+        suggestedText: triage.suggestedText,
+        description: event.description,
+        text: draft.text,
+      })
+    : null;
   const showText = draft.verdict === "ajustou" || (draft.verdict === "rejeitou" && triage.recommendation === "nao_avisar");
 
-  function pick(verdict: DecisionDraft["verdict"]) {
+  function pick(verdict: HumanVerdict) {
+    setError(null);
     setDraft((d) => ({ ...d, verdict, text: verdict === "ajustou" && !d.text ? adjustPrefill(record) : d.text }));
   }
 
@@ -807,18 +927,26 @@ function DecisionForm({ record, operator, perform, onDone }: { record: EventReco
     const outcome = await perform((token) => decideEvent(token, event.id, built.body));
     setBusy(false);
     if (!outcome.ok) return setError(outcome.error);
-    await onDone();
+    await onRegistered({ operator: built.body.operator, verdict: built.body.verdict, published: previewFinalText({
+      verdict: built.body.verdict,
+      recommendation: triage.recommendation,
+      suggestedText: triage.suggestedText,
+      description: event.description,
+      text: draft.text,
+    }) });
   }
 
   return (
     <form className="g-decide" onSubmit={submit}>
-      <div className="g-seg" role="radiogroup" aria-label="Decisão">
-        {(["aceitou", "ajustou", "rejeitou"] as const).map((v) => (
-          <button key={v} type="button" role="radio" aria-checked={draft.verdict === v} className={`v-${v}`} onClick={() => pick(v)}>
-            {v === "aceitou" ? "Aceitar" : v === "ajustou" ? "Ajustar texto" : "Rejeitar"}
-          </button>
+      <fieldset className="g-seg">
+        <legend className="g-sr">Decisão</legend>
+        {VERDICT_CHOICES.map(({ verdict, label }) => (
+          <label key={verdict} className={`g-segopt v-${verdict}`}>
+            <input type="radio" name={groupName} value={verdict} checked={draft.verdict === verdict} onChange={() => pick(verdict)} />
+            <span>{label}</span>
+          </label>
         ))}
-      </div>
+      </fieldset>
       {showText && (
         <label className="g-field">
           <span>{draft.verdict === "ajustou" ? "Texto do aviso (obrigatório)" : "Avisar mesmo assim com o texto (opcional; vazio usa a descrição)"}</span>
@@ -827,7 +955,9 @@ function DecisionForm({ record, operator, perform, onDone }: { record: EventReco
         </label>
       )}
       <p className={`g-preview${preview ? "" : " none"}`}>
-        {preview ? <>Vai publicar ao passageiro: <strong>“{preview}”</strong></> : "Esta decisão não publica aviso."}
+        {draft.verdict === null
+          ? "Escolha uma decisão para ver o que será publicado."
+          : preview ? <>Vai publicar ao passageiro: <strong>“{preview}”</strong></> : "Esta decisão não publica aviso."}
       </p>
       <label className="g-check">
         <input type="checkbox" checked={draft.withClosure} onChange={(e) => setDraft({ ...draft, withClosure: e.target.checked })} />
@@ -906,7 +1036,7 @@ function ClosuresPanel({ closures, operator, perform, onDone }: { closures: Clos
       {closures === null ? (
         <p className="g-muted">Carregando interdições…</p>
       ) : closures.length === 0 ? (
-        <p className="g-empty">Nenhuma interdição. O roteamento usa todas as vias.</p>
+        <p className="g-empty">Nenhuma interdição. O roteamento usa todas as vias. Use “Nova interdição” para bloquear um trecho.</p>
       ) : (
         <ul className="g-list">
           {closures.map((c) => <ClosureItem key={c.id} closure={c} perform={perform} onDone={onDone} />)}
@@ -917,6 +1047,8 @@ function ClosuresPanel({ closures, operator, perform, onDone }: { closures: Clos
 }
 
 function ClosureItem({ closure, perform, onDone }: { closure: Closure; perform: Perform; onDone: () => Promise<void> }) {
+  const places = useContext(PlacesContext);
+  const nearby = closure.zone ? nearestPlace(places, closure.zone.center, Math.max(1500, closure.zone.radiusMeters * 2)) : undefined;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -940,14 +1072,18 @@ function ClosureItem({ closure, perform, onDone }: { closure: Closure; perform: 
           {closure.modes.map((m) => <span key={m} className="g-tag mode">{MODE_LABEL[m]}</span>)}
           {closure.eventId && <span className="g-tag">Evento {closure.eventId}</span>}
         </div>
-        <p className="g-muted small">
-          {closure.zone && <>Raio {closure.zone.radiusMeters} m em {closure.zone.center.lat.toFixed(4)}, {closure.zone.center.lng.toFixed(4)}</>}
-          {closure.zone && closure.stopIds?.length ? " · " : ""}
-          {closure.stopIds?.length ? `Paradas ${closure.stopIds.join(", ")}` : ""}
-        </p>
+        {closure.zone && (
+          <p className="g-muted small">
+            Raio de {closure.zone.radiusMeters} m{nearby ? <> · perto de {nearby.place.name}</> : ""}
+            {" · "}
+            <a href={mapUrl(closure.zone.center)} target="_blank" rel="noopener noreferrer">Ver no mapa<span className="g-sr"> (abre em nova aba)</span></a>
+            {closure.stopIds?.length ? ` · Paradas ${closure.stopIds.join(", ")}` : ""}
+          </p>
+        )}
+        {!closure.zone && closure.stopIds?.length ? <p className="g-muted small">Paradas {closure.stopIds.join(", ")}</p> : null}
         <p className="g-muted small">
           {closure.startsAt && `Começa ${formatRio(closure.startsAt)} · `}
-          {closure.endsAt ? `Termina ${formatRio(closure.endsAt)}` : "Sem fim definido"}
+          {closure.endsAt ? `Termina ${formatRio(closure.endsAt)}` : "Sem horário para acabar"}
           {closure.approvedBy && ` · aprovada por ${closure.approvedBy}`}
         </p>
         <FormError error={error} />
@@ -959,7 +1095,7 @@ function ClosureItem({ closure, perform, onDone }: { closure: Closure; perform: 
             <button type="button" className="g-secondary" disabled={busy} onClick={() => setConfirming(false)}>Cancelar</button>
           </>
         ) : (
-          <button type="button" className="g-secondary" onClick={() => setConfirming(true)}>Encerrar</button>
+          <button type="button" className="g-secondary" aria-label={`Encerrar interdição: ${closure.reason}`} onClick={() => setConfirming(true)}>Encerrar</button>
         )}
       </div>
     </li>
@@ -974,7 +1110,7 @@ function AlertsPanel({ alerts }: { alerts: PublishedAlert[] | null }) {
       {alerts === null ? (
         <p className="g-muted">Carregando avisos…</p>
       ) : alerts.length === 0 ? (
-        <p className="g-empty">Nenhum aviso publicado ainda. Avisos aparecem aqui assim que um operador decide.</p>
+        <p className="g-empty">Nenhum aviso publicado ainda. Avisos aparecem aqui assim que um operador decide. <a className="g-emptylink" href="#fila">Decidir um evento na fila</a></p>
       ) : (
         <ul className="g-list">
           {alerts.map((a) => (
@@ -1030,10 +1166,12 @@ function ExportPanel({ events }: { events: EventRecord[] | null }) {
   const [file, setFile] = useState<CsvFile>("decisoes");
   const [preview, setPreview] = useState<{ file: CsvFile; rows: string[][] } | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const previewId = useId();
   const decided = (events ?? []).filter((r) => r.decision);
   const replayCount = (events ?? []).filter((r) => r.event.detector !== MANUAL_DETECTOR).length;
   const verdicts = (["aceitou", "ajustou", "rejeitou"] as const).map((v) => [v, decided.filter((r) => r.decision?.verdict === v).length] as const);
-  const count = file === "eventos" ? events?.length ?? 0 : decided.length;
+  const totals: Record<CsvFile, number> = { eventos: events?.length ?? 0, decisoes: decided.length };
+  const count = totals[file];
   const signature = (events ?? []).map((r) => r.event.id + (r.decision ? "d" : "")).join();
 
   useEffect(() => {
@@ -1050,42 +1188,54 @@ function ExportPanel({ events }: { events: EventRecord[] | null }) {
   const body = rows?.slice(1).slice(-3).reverse() ?? [];
   const cols = file === "eventos" ? ["id_evento", "tipo", "servico", "confianca", "modelo_detector"] : ["id_evento", "recomendacao", "decisao_humana", "operador", "texto_final"];
   const idx = cols.map((c) => header.indexOf(c));
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   return (
     <Panel kicker="Trilha 1 · Entrega para a banca" title="Exportar dados da avaliação">
       <p className="g-muted" style={{ margin: 0 }}>
-        Os dois arquivos que a Trilha 1 pede, no formato dos modelos oficiais. Saem na hora, direto dos eventos salvos.
+        Os dois arquivos que a Trilha 1 pede, no formato dos modelos oficiais. Saem na hora, direto dos eventos salvos. Escolha um para ver a prévia.
       </p>
-      <div className="g-export-stats">
-        <div><strong>{events?.length ?? "…"}</strong><span>eventos<br />{replayCount} do replay · {(events?.length ?? 0) - replayCount} manuais</span></div>
-        <div><strong>{decided.length}</strong><span>decisões humanas<br />{verdicts.map(([v, n]) => `${n} ${VERDICT_LABEL[v].toLowerCase()}`).join(" · ")}</span></div>
-      </div>
-      <div className="g-tabs" role="tablist" aria-label="Arquivo">
+      <div className="g-export-stats" role="group" aria-label="Arquivo da prévia">
         {(Object.keys(CSV_FILES) as CsvFile[]).map((f) => (
-          <button key={f} type="button" role="tab" aria-selected={file === f} onClick={() => setFile(f)}>{CSV_FILES[f].name}</button>
+          <button key={f} type="button" className="g-export-card" aria-pressed={file === f} aria-controls={previewId} onClick={() => setFile(f)}>
+            <strong>{events ? totals[f] : "…"}</strong>
+            <span>
+              <b>{CSV_FILES[f].name}</b>
+              {f === "eventos"
+                ? <>{plural(totals.eventos, "evento", "eventos")}<br />{replayCount} do replay · {totals.eventos - replayCount} manuais</>
+                : <>{plural(totals.decisoes, "decisão humana", "decisões humanas")}<br />{verdicts.map(([v, n]) => `${n} ${VERDICT_LABEL[v].toLowerCase()}`).join(" · ")}</>}
+            </span>
+          </button>
         ))}
       </div>
-      <p className="g-muted small">{CSV_FILES[file].what}</p>
-      {rows === null ? (
-        <p className="g-muted">Carregando prévia…</p>
-      ) : count === 0 || body.length === 0 ? (
-        <p className="g-empty">{file === "decisoes" ? "Ainda sem decisões. Decida um evento na fila e ele aparece aqui." : "Ainda sem eventos. Rode a detecção no replay ou cadastre um evento."}</p>
-      ) : (
-        <div className="g-export-preview">
-          <table>
-            <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-            <tbody>
-              {body.map((r, i) => (
-                <tr key={i}>{idx.map((j, k) => <td key={k}>{j >= 0 ? r[j] || "—" : "—"}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="g-muted small">Últimas {body.length} de {count} linhas, só algumas colunas. O arquivo tem as {header.length} colunas do modelo.</p>
-        </div>
-      )}
+      <div id={previewId} className="g-export-body">
+        <p className="g-muted small">{CSV_FILES[file].what}</p>
+        {rows === null ? (
+          <p className="g-muted">Carregando prévia…</p>
+        ) : count === 0 || body.length === 0 ? (
+          <p className="g-empty">{file === "decisoes" ? "Ainda sem decisões. Decida um evento na fila e ele aparece aqui." : "Ainda sem eventos. Rode a detecção no replay ou cadastre um evento."}</p>
+        ) : (
+          <div className="g-export-preview">
+            <table>
+              <caption className="g-sr">Prévia de {CSV_FILES[file].name}</caption>
+              <thead><tr>{cols.map((c) => <th key={c} scope="col" title={`Coluna ${c} no arquivo`}>{CSV_COLUMN_LABEL[c] ?? c}</th>)}</tr></thead>
+              <tbody>
+                {body.map((r, i) => (
+                  <tr key={i}>{idx.map((j, k) => <td key={k} data-label={CSV_COLUMN_LABEL[cols[k]!] ?? cols[k]}>{j >= 0 ? r[j] || "—" : "—"}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="g-muted small">Mostrando as últimas {plural(body.length, "linha", "linhas")} de {count}, só algumas colunas. O arquivo baixado tem as {header.length} colunas do modelo oficial.</p>
+          </div>
+        )}
+      </div>
       <div className="g-export-actions">
-        <a className="g-primary g-export-dl" href={`/api/events/${CSV_FILES[file].name}`} download>Baixar {CSV_FILES[file].name}</a>
-        <a className="g-secondary g-export-dl" href={`/api/events/${file === "eventos" ? "decisoes" : "eventos"}.csv`} download>Baixar {file === "eventos" ? "decisoes" : "eventos"}.csv</a>
+        {(Object.keys(CSV_FILES) as CsvFile[]).map((f) => (
+          <a key={f} className="g-primary g-export-dl" href={`/api/events/${CSV_FILES[f].name}`} download>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg>
+            Baixar {CSV_FILES[f].name}
+          </a>
+        ))}
       </div>
       {checkedAt && <p className="g-muted small">Prévia conferida às {checkedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (hora real). O download sempre traz o estado atual.</p>}
     </Panel>
