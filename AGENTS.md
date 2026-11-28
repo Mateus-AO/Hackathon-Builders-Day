@@ -1,8 +1,8 @@
 # Regras do time para todo agente
 
-**Demo:** _a definir até 10h30._ Formato: "Quando [usuário] fornece [entrada], o sistema [ação] e o usuário consegue [resultado observável]." Essa frase decide o que entra e o que fica de fora.
+**Demo:** Super App de mobilidade do Rio com dois modos no mesmo deploy: **(1) Passageiro (Web + WhatsApp via WAHA)** envia um pedido em linguagem livre, o sistema extrai origem/destino, consulta o grafo GTFS em memória ponderado por previsões de chegada, interdições e sinais de risco, e devolve as 3 melhores rotas (mais rápida, mais barata e mais segura) com justificativa e mapa; **(2) Gestor Público (Trilha 1 Níveis 1–3)** acompanha chegadas previstas, registra/detecta eventos e aprova alertas triados por IA que atualizam imediatamente o roteamento e os avisos aos passageiros.
 
-**Trilha:** Trilha 1 — Prefeitura do Rio (Monitor Inteligente da Mobilidade).
+**Trilha:** Trilha 1 — Prefeitura do Rio (Monitor Inteligente da Mobilidade), incluindo os CSVs obrigatórios de previsão de chegada (`previsoes-caso-principal.csv` e `previsoes-caso-adicional.csv`) e fluxo de eventos/aprovação (Níveis 2–3).
 
 **Contexto e dados do Builders Day:** repositório oficial do evento em [jucmaluco/builders-day-rio](https://github.com/jucmaluco/builders-day-rio), com os dados, GTFS e scripts da trilha em [`mobilidade/`](https://github.com/jucmaluco/builders-day-rio/tree/main/mobilidade). Resumo local das regras, trilha e datasets em [docs/hackathon-info/README.md](docs/hackathon-info/README.md).
 
@@ -10,10 +10,10 @@
 
 | Pessoa | Login | Frente | Pastas |
 |---|---|---|---|
-| Mateus (lead) | `@Mateus-AO` | _a definir_ | |
-| Theo | `@<theo>` | _a definir_ | |
-| Fraga | `@<fraga>` | _a definir_ | |
-| Ryan | `@<ryan>` | _a definir_ | |
+| Mateus (lead) | `@Mateus-AO` | Setup Next.js/TS, Agente de IA, API Orchestrator, Webhook WAHA & Deploy | `apps/web/src/app/api`, `apps/web/src/lib/agent`, `apps/web/src/domain` |
+| Theo | `@TheoAmbrosio` | Modelo de previsão de tempo de chegada dos ônibus (ETAs/atrasos no `TransitSignalProvider`) & CSVs Trilha 1 | `apps/model` |
+| Fraga (Lucas) | `@fragadmsc` | Grafo GTFS em memória & Motor de Rotas | `apps/routing` (ou `apps/web/src/lib/routing`) |
+| Ryan | `@ry4n-felinto` | Web Frontend (Super App: Passageiro + Gestor Público/Mapa), Design, Pitch & README | `apps/web/src/app`, `apps/web/src/components` |
 
 `@all` chama todo mundo. Só edite a pasta de outra pessoa depois que o dono ou o lead aprovar a passagem no board.
 
@@ -64,3 +64,17 @@ As skills do Matt Pocock e do pstack estão versionadas no repo: Claude Code em 
 O setup do pstack é por máquina e só no Claude Code: `/pstack:setup-pstack`.
 
 `poteto-mode` depende do agente `pstack:poteto-agent`, que não foi copiado para o repo.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues (`Mateus-AO/Hackathon-Builders-Day`) via `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` and `docs/adr/` at repo root). See `docs/agents/domain.md`.
