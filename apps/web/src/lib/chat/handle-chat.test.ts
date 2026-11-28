@@ -51,6 +51,12 @@ describe("handleChatMessage", () => {
     expect(response.request?.destination.name).toBe("Centro");
   });
 
+  it("answers arrivals when the question names a bus line, even with a 'de X' in the stop name", async () => {
+    const response = await handleChatMessage(msg("quanto falta pro 249 na Paulo de Medeiros?"), deps());
+    expect(response.status).toBe("arrivals");
+    expect(response.message).toContain("Ponto Paulo de Medeiros");
+  });
+
   it.each([
     ["quanto tempo demora pra chegar no Maracanã saindo da Tijuca", "Maracanã"],
     ["quanto tempo demora pra chegar na Lapa saindo da Tijuca", "Lapa"],

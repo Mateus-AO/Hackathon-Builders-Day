@@ -6,10 +6,12 @@ import { normalizePlaceName } from "./places";
 /** "Quando chega o 006 no ponto X?": linha (se citada) e o lugar do ponto (se citado). */
 export type ArrivalQuestion = { line: string | null; stop: string | null };
 
-const ASKS_WHEN = /\b(quando|que horas|qual hora|quanto tempo|quantos minutos|pr[oó]xim[oa]|demora|t[aá] chegando|vai passar)\b/i;
-const ARRIVES = /\b(cheg\w*|pass\w*|vem|vindo|demora\w*|pr[oó]xim[oa])\b/i;
+const ASKS_WHEN = /\b(quando|que horas|qual hora|quanto tempo|quanto falta|quantos minutos|pr[oó]xim[oa]|demora|t[aá] chegando|vai passar)\b/i;
+const ARRIVES = /\b(cheg\w*|pass\w*|vem|vindo|demora\w*|falta\w*|pr[oó]xim[oa])\b/i;
 const LINE = /\b(?:linha|[oô]nibus|busao|busão|brt|o|a|do|da|pro|pra)\s+([a-z]{0,4}\d{1,4}[a-z]?)\b/i;
 const STOP = /\b(?:no ponto(?: d[eoa])?|na parada(?: d[eoa])?|na esta[çc][aã]o|no|na|em|perto d[eoa])\s+(.+?)\s*[?!.]*$/i;
+/** "...no ponto X eu já sei pra onde vou": o nome do ponto acaba antes da frase seguinte. */
+const STOP_TAIL = /\s+(?:eu|que|porque|pq|pois|mas|j[aá]|obrigad[oa])(?=\s|$).*$/i;
 const HERE = /^(aqui|onde estou|meu ponto|esse ponto|este ponto)$/i;
 const ABOUT_A_BUS = /\b(aqui|[oô]nibus|busao|busão)\b/i;
 
@@ -20,7 +22,7 @@ export function parseArrivalQuestion(text: string): ArrivalQuestion | null {
   const clean = text.trim();
   if (!ASKS_WHEN.test(clean) || !ARRIVES.test(clean)) return null;
   const line = LINE.exec(clean)?.[1]?.toUpperCase() ?? null;
-  let stop = STOP.exec(clean)?.[1]?.trim() ?? null;
+  let stop = STOP.exec(clean)?.[1]?.replace(STOP_TAIL, "").trim() || null;
   if (stop && line && normalizePlaceName(stop) === normalizePlaceName(line)) stop = null;
   if (stop && HERE.test(stop)) stop = null;
   if (!line && !stop && !ABOUT_A_BUS.test(clean)) return null;

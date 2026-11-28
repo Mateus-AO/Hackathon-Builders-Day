@@ -8,6 +8,12 @@ describe("parseArrivalQuestion", () => {
     ["quanto tempo pro 6 chegar aqui", { line: "6", stop: null }],
     ["quando passa ônibus no ponto da Joaquim Murtinho, 802", { line: null, stop: "Joaquim Murtinho, 802" }],
     ["quando passa ônibus aqui?", { line: null, stop: null }],
+    ["quanto tempo falta pro onibus 157 no ponto Maria Quitéria", { line: "157", stop: "Maria Quitéria" }],
+    [
+      "quero saber quanto tempo falta pro onibus 157 no ponto Maria Quitéria eu ja sei apra onde quero ir",
+      { line: "157", stop: "Maria Quitéria" },
+    ],
+    ["quanto falta pro 209 na Teixeira Junior?", { line: "209", stop: "Teixeira Junior" }],
   ])("%s", (text, expected) => {
     expect(parseArrivalQuestion(text)).toEqual(expected);
   });

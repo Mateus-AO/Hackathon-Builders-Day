@@ -72,8 +72,10 @@ export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Pro
 
   // "Quando chega o 006 no ponto X?": previsão do modelo de chegada, sem passar pelo agente.
   // Pedido com origem e destino ("quando chego no Centro saindo de Copacabana?") é viagem: vai pro roteamento.
+  // Com número de linha ("quanto falta pro 249 na Paulo de Medeiros?") é previsão, mesmo que as regras leiam um "de X".
   const trip = extractByRules({ text: input.text });
-  const arrivalQuestion = trip.origin && trip.destination ? null : parseArrivalQuestion(input.text);
+  const parsedArrival = parseArrivalQuestion(input.text);
+  const arrivalQuestion = trip.origin && trip.destination && !parsedArrival?.line ? null : parsedArrival;
   if (arrivalQuestion) {
     const here = input.location && isInRio(input.location) ? input.location : undefined;
     let answer = answerArrivalQuestion(arrivalQuestion, { location: here });
