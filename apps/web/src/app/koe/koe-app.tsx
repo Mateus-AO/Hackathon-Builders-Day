@@ -132,7 +132,7 @@ export function KoeApp() {
   } else if (tab === "riscos") {
     screen = <Riscos />;
   } else {
-    screen = <Ajustes settings={settings} onChange={setSettings} onBairros={() => setOverlay({ kind: "bairros" })} />;
+    screen = <Ajustes settings={settings} onChange={setSettings} bairros={bairros} onBairros={() => setOverlay({ kind: "bairros" })} />;
   }
 
   return (

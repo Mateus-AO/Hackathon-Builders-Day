@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AvoidedClosureInfo, LatLng, Place, RankedRoute, RouteSegment } from "@/domain/types";
-import { lineColor, lineLabel, modeName, placeName, rideLegs, toLegs } from "./format";
-import { Badge } from "./ui";
+import { lineColor, lineLabel, lineShape, middleStops, modeName, placeName, rideLegs, toLegs } from "./format";
 
 const RIO_CENTER: [number, number] = [-22.9068, -43.1729];
 
@@ -139,66 +138,49 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
         }
       }
 
-      // 2. Rota principal: caminhada tracejada, transporte com borda branca + cor oficial da linha.
-      for (const seg of route.segments) {
-        const pts = segmentLatLngs(seg);
+      // 2. Rota principal, uma perna por vez, no formato do modo (igual ao passo a passo):
+      //    trilho (metrô/VLT) = cor da linha com dormentes brancos; ônibus = traço cheio; a pé = pontilhado.
+      const legs = toLegs(route.segments);
+      for (const leg of legs) {
+        const first = leg.first;
+        const pts = leg.segments.flatMap((seg, i) => (i === 0 ? segmentLatLngs(seg) : segmentLatLngs(seg).slice(1)));
         boundsPoints.push(...pts);
-        if (seg.mode === "walk") {
-          L.polyline(pts, {
-            color: "#6b7094",
-            weight: 4,
-            opacity: 0.9,
-            dashArray: "6 8",
-            lineCap: "round",
-          })
+        const shape = lineShape(first.mode);
+        if (shape === "walk") {
+          L.polyline(pts, { color: "#6b7094", weight: 5, opacity: 0.95, dashArray: "1 9", lineCap: "round" })
             .bindTooltip("Trecho a pé", { sticky: true })
             .addTo(group);
-        } else {
-          const color = lineColor(seg).bg;
-          L.polyline(pts, {
-            color: "#ffffff",
-            weight: 9,
-            opacity: 0.9,
-            lineCap: "round",
-            lineJoin: "round",
-          }).addTo(group);
-          L.polyline(pts, {
-            color,
-            weight: 5,
-            opacity: 0.98,
-            lineCap: "round",
-            lineJoin: "round",
-          })
-            .bindTooltip(`${escapeHtml(modeName(seg.mode))} ${escapeHtml(lineLabel(seg))}`, { sticky: true })
-            .addTo(group);
+          continue;
+        }
+        const color = lineColor(first).bg;
+        const label = `${escapeHtml(modeName(first.mode))} ${escapeHtml(lineLabel(first))}`;
+        L.polyline(pts, { color: "#ffffff", weight: shape === "rail" ? 11 : 9, opacity: 0.95, lineCap: "round", lineJoin: "round" }).addTo(group);
+        L.polyline(pts, { color, weight: shape === "rail" ? 7 : 5, opacity: 1, lineCap: "round", lineJoin: "round" })
+          .bindTooltip(label, { sticky: true })
+          .addTo(group);
+        if (shape === "rail") {
+          L.polyline(pts, { color: "#ffffff", weight: 2, opacity: 0.9, dashArray: "6 8", lineCap: "butt", interactive: false }).addTo(group);
         }
       }
 
-      // 3. Pontos de embarque/baldeação.
-      const legs = toLegs(route.segments);
+      // 3. Uma bolinha por parada: maior no embarque e no desembarque, menor nas intermediárias.
       for (const leg of legs) {
         const first = leg.first;
         if (first.mode === "walk") continue;
         const color = lineColor(first).bg;
+        const line = escapeHtml(lineLabel(first));
+        for (const stop of middleStops(leg)) {
+          L.circleMarker([stop.location.lat, stop.location.lng], { radius: 3.5, color, weight: 2, fillColor: "#ffffff", fillOpacity: 1 })
+            .bindTooltip(`${line} · ${escapeHtml(placeName(stop.name, "Parada"))}`)
+            .addTo(group);
+        }
         const boardLoc = first.from.location;
         const alightLoc = leg.last.to.location;
-        L.circleMarker([boardLoc.lat, boardLoc.lng], {
-          radius: 5,
-          color,
-          weight: 3,
-          fillColor: "#ffffff",
-          fillOpacity: 1,
-        })
-          .bindTooltip(`Embarque ${escapeHtml(lineLabel(first))}: ${escapeHtml(placeName(first.from.name, "Parada"))}`)
+        L.circleMarker([boardLoc.lat, boardLoc.lng], { radius: 6, color, weight: 3, fillColor: "#ffffff", fillOpacity: 1 })
+          .bindTooltip(`Embarque ${line}: ${escapeHtml(placeName(first.from.name, "Parada"))}`)
           .addTo(group);
-        L.circleMarker([alightLoc.lat, alightLoc.lng], {
-          radius: 5,
-          color,
-          weight: 3,
-          fillColor: "#ffffff",
-          fillOpacity: 1,
-        })
-          .bindTooltip(`Desembarque ${escapeHtml(lineLabel(first))}: ${escapeHtml(placeName(leg.last.to.name, "Parada"))}`)
+        L.circleMarker([alightLoc.lat, alightLoc.lng], { radius: 6, color, weight: 3, fillColor: "#ffffff", fillOpacity: 1 })
+          .bindTooltip(`Desembarque ${line}: ${escapeHtml(placeName(leg.last.to.name, "Parada"))}`)
           .addTo(group);
       }
 
@@ -289,10 +271,13 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
           Destino
         </span>
         {rides.map((l) => (
-          <Badge key={l.key} code={lineLabel(l.first)} {...lineColor(l.first)} />
+          <span key={l.key} className="koe-map-key">
+            <span className={`koe-map-line ${lineShape(l.first.mode)}`} style={{ background: lineColor(l.first).bg }} aria-hidden="true" />
+            {modeName(l.first.mode)} {lineLabel(l.first)}
+          </span>
         ))}
         <span className="koe-map-key">
-          <span className="koe-map-dash" aria-hidden="true" />
+          <span className="koe-map-line walk" aria-hidden="true" />
           A pé
         </span>
         {closuresCount > 0 && (
