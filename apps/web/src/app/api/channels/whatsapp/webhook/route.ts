@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAgentLinks } from "@/lib/chat/agent/chain";
 import { handleChatMessage } from "@/lib/chat/handle-chat";
 import { allowRequest, gatewayBudget } from "@/lib/chat/rate-limit";
@@ -40,6 +41,8 @@ export async function POST(request: Request): Promise<Response> {
     hmacKey: dryRun ? undefined : process.env.WAHA_WEBHOOK_HMAC_KEY?.trim() || undefined,
     isFirstDelivery: getMessageDeduper(),
     subscribers: dryRun ? undefined : getSubscriberStore(),
+    // As reações (🤔 → veículo → 👍) seguem depois da resposta HTTP; sem o `after` a Vercel congela a função.
+    runAfterResponse: (task) => after(task),
     // O dry run é público: além do passageiro, limita também por IP.
     allow: async (userId) => {
       const checks = [allowRequest(store, `user:whatsapp:${userId}`)];
