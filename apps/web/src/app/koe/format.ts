@@ -71,6 +71,8 @@ export type Leg = {
   durationSeconds: number;
   /** Paradas percorridas no veículo. */
   hops: number;
+  /** Arestas da perna, em ordem: cada `to` é uma parada (a última é o desembarque). */
+  segments: RouteSegment[];
 };
 
 export function toLegs(segments: readonly RouteSegment[]): Leg[] {
@@ -82,9 +84,27 @@ export function toLegs(segments: readonly RouteSegment[]): Leg[] {
       prev.last = s;
       prev.durationSeconds += s.durationSeconds;
       prev.hops += 1;
+      prev.segments.push(s);
     } else {
-      legs.push({ key: s.id, first: s, last: s, durationSeconds: s.durationSeconds, hops: 1 });
+      legs.push({ key: s.id, first: s, last: s, durationSeconds: s.durationSeconds, hops: 1, segments: [s] });
     }
   }
   return legs;
+}
+
+/** Paradas intermediárias de uma perna: entre o embarque e o desembarque, sem repetir nomes seguidos. */
+export function middleStops(leg: Leg): RouteSegment["to"][] {
+  const out: RouteSegment["to"][] = [];
+  for (const seg of leg.segments.slice(0, -1)) {
+    const prev = out.at(-1);
+    if (prev && prev.name === seg.to.name) continue;
+    out.push(seg.to);
+  }
+  return out;
+}
+
+/** Formato do traço de cada modo, igual no mapa, no passo a passo e na legenda. */
+export type LineShape = "rail" | "bus" | "walk";
+export function lineShape(mode: RouteSegment["mode"]): LineShape {
+  return mode === "walk" ? "walk" : mode === "bus" ? "bus" : "rail";
 }

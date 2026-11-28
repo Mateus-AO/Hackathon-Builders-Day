@@ -1,29 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Assistente } from "./assistente";
+import { MODE_NAMES, WALKS, type Settings } from "./settings";
 import { Close, Simulado } from "./ui";
 
-type Summary = { id: string; time: string; days: string; target: string; on: boolean };
-export type Settings = {
-  on: Record<"wa" | "waHours" | "push" | "avoid" | "access" | "bigText" | "loc" | "nearRoutes" | "dark", boolean>;
-  summaries: Summary[];
-  walk: number;
-  modes: Record<"bus" | "metro" | "vlt" | "trem", boolean>;
-};
+export { DEFAULT_SETTINGS, MODE_NAMES, WALKS, type Settings } from "./settings";
 
-export const DEFAULT_SETTINGS: Settings = {
-  on: { wa: true, waHours: true, push: true, avoid: true, access: false, bigText: false, loc: true, nearRoutes: true, dark: false },
-  summaries: [
-    { id: "s1", time: "7:00", days: "Seg a sex", target: "Ir pro trabalho", on: true },
-    { id: "s2", time: "17:30", days: "Seg a sex", target: "Voltar pra casa", on: true },
-    { id: "s3", time: "12:30", days: "Ter e qui", target: "Ir pra faculdade", on: false },
-  ],
-  walk: 1,
-  modes: { bus: true, metro: true, vlt: true, trem: false },
-};
-
-const WALKS = ["5 min a pé", "10 min a pé", "15 min a pé", "20 min a pé"];
-const MODE_NAMES = { bus: "Ônibus", metro: "Metrô", vlt: "VLT", trem: "Trem" } as const;
+/** Textos do (i) de cada ajuste. */
+const INFO = {
+  number: "O koé tem integração completa com o WhatsApp: você pede rotas por mensagem e recebe avisos de interdição, desvio e atraso nas suas rotas sem abrir o app. Mande \"avisar\" para começar e \"parar\" para sair quando quiser.",
+  wa: "Quando uma rota de Minhas rotas for afetada por interdição, desvio, alagamento ou risco alto, o koé manda uma mensagem com o problema e uma alternativa.",
+  waHours: "Ligado: os avisos só chegam nas horas em que você costuma usar cada rota salva. Por exemplo, \"Ir pro trabalho\" de seg a sex, das 7h às 9h. Fora disso, o koé não te incomoda. Desligado: você recebe qualquer aviso, a qualquer hora.",
+  summaries: "Uma mensagem no horário que você escolher, contando como estão suas rotas antes de você sair de casa.",
+  avoid: "Quando um trecho passa por uma área com alerta de risco alto, o koé procura um caminho que desvie dela e mostra as duas opções.",
+  walk: "O koé dá preferência a rotas em que a caminhada, somando todos os trechos a pé, cabe nesse tempo. Se nenhuma couber, ele mostra a melhor opção e avisa quanto você vai andar.",
+  modes: "O koé só monta rotas com os transportes marcados aqui.",
+  access: "Dá preferência a estações com elevador ou rampa e a ônibus com piso baixo. Esses dados vêm do GTFS oficial: o campo de acessibilidade de cada parada e de cada viagem. Onde a informação não existir, a rota mostra um aviso. Ainda não vale nesta versão de demonstração.",
+  bairros: "Os avisos e as áreas de risco mostrados no app se concentram nesses bairros e nos vizinhos deles.",
+  nearRoutes: "Inclui também os bairros por onde suas rotas salvas passam. Por exemplo, Flamengo, Catete e Glória no caminho de Botafogo para a Lapa.",
+  dark: "Fundo azul-noite, mais confortável à noite. As cores das linhas e dos alertas continuam as oficiais.",
+  push: "Avisos do koé direto na tela do celular, além do WhatsApp.",
+  bigText: "Aumenta o tamanho das letras em todo o app, para quem lê melhor com fonte grande.",
+  loc: "Usa o GPS para mostrar pontos perto de você e para servir de origem quando você não disser de onde sai.",
+} as const;
 
 function Switch({ on, label, onFlip, small }: { on: boolean; label: string; onFlip: () => void; small?: boolean }) {
   return (
@@ -33,20 +33,45 @@ function Switch({ on, label, onFlip, small }: { on: boolean; label: string; onFl
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children?: React.ReactNode }) {
+/** Linha de ajuste: o (i) à esquerda do título abre um balão com a explicação. */
+function Row({ label, info, value, children, onClick }: { label: string; info?: string; value?: string; children?: ReactNode; onClick?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const inner = (
+    <>
+      <span className="koe-row-label">{label}</span>
+      {value && <span className="koe-row-hint">{value}</span>}
+    </>
+  );
   return (
-    <div className="koe-row">
-      <span className="koe-row-text">
-        <span className="koe-row-label">{label}</span>
-        {hint && <span className="koe-row-hint">{hint}</span>}
-      </span>
-      {children}
+    <div className="koe-row-wrap">
+      <div className="koe-row">
+        {info && (
+          <button type="button" className={`koe-info ${open ? "on" : ""}`} aria-label={`Sobre: ${label}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+            i
+          </button>
+        )}
+        {onClick ? (
+          <button type="button" className="koe-plain koe-row-text koe-row-click" onClick={onClick}>
+            {inner}
+          </button>
+        ) : (
+          <span className="koe-row-text">{inner}</span>
+        )}
+        {children}
+      </div>
+      {info && open && (
+        <p id={id} className="koe-balloon" role="note">
+          {info}
+        </p>
+      )}
     </div>
   );
 }
 
-export function Ajustes({ settings, onChange, onBairros }: { settings: Settings; onChange: (s: Settings) => void; onBairros: () => void }) {
+export function Ajustes({ settings, onChange, onBairros, bairros }: { settings: Settings; onChange: (s: Settings) => void; onBairros: () => void; bairros: string[] }) {
   const [fresh, setFresh] = useState("");
+  const [wizard, setWizard] = useState(false);
   useEffect(() => {
     if (!fresh) return;
     const t = setTimeout(() => setFresh(""), 1300);
@@ -54,11 +79,23 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
   }, [fresh]);
   const s = settings;
   const flip = (k: keyof Settings["on"]) => onChange({ ...s, on: { ...s.on, [k]: !s.on[k] } });
-  const sw = (k: keyof Settings["on"], label: string, hint?: string) => (
-    <Row label={label} hint={hint}>
+  const sw = (k: keyof Settings["on"], label: string, info: string) => (
+    <Row label={label} info={info}>
       <Switch on={!!s.on[k]} label={label} onFlip={() => flip(k)} />
     </Row>
   );
+
+  if (wizard) {
+    return (
+      <Assistente
+        settings={s}
+        onDone={(next) => {
+          if (next) onChange(next);
+          setWizard(false);
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -67,18 +104,29 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
         <p className="koe-page-sub">Avisos, jeito de andar e o app</p>
       </header>
       <main className="koe-main koe-main-grid">
+        <button type="button" className="koe-agent-cta" onClick={() => setWizard(true)}>
+          <span className="koe-agent-icon" aria-hidden="true">
+            ✦
+          </span>
+          <span className="koe-row-text">
+            <span className="koe-row-label">Ajustar conversando</span>
+            <span className="koe-row-hint">Responda 5 perguntas rápidas e o koé configura tudo para você</span>
+          </span>
+          <span aria-hidden="true" className="koe-chev">
+            ›
+          </span>
+        </button>
         <Simulado>Estes ajustes ficam salvos neste aparelho. Os avisos pelo WhatsApp ainda não usam estas escolhas.</Simulado>
 
         <section className="koe-group">
           <div className="koe-group-head">
             <h2>WhatsApp</h2>
-            {s.on.wa && <span className="koe-pill">Conectado</span>}
           </div>
           <div className="koe-group-body">
-            <Row label="(21) 9••••-••12" hint="Número que recebe os avisos" />
-            {sw("wa", "Avisar quando uma rota salva tiver problema", "Interdição, desvio, alagamento ou risco alto")}
-            {sw("waHours", "Só nos horários das minhas rotas", "Ex.: seg a sex, 7h às 9h")}
-            <Row label="Resumos" hint="Como estão suas rotas antes de sair" />
+            <Row label="Número de WhatsApp" value="(21) 9••••-••12" info={INFO.number} />
+            {sw("wa", "Avisar quando uma rota salva tiver problema", INFO.wa)}
+            {sw("waHours", "Avisar só perto da hora de sair", INFO.waHours)}
+            <Row label="Resumos diários" info={INFO.summaries} />
             {s.summaries.map((m) => (
               <div key={m.id} className={`koe-summary ${m.id === fresh ? "flash" : ""}`}>
                 <strong>{m.time}</strong>
@@ -113,13 +161,13 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
             <h2>Como eu ando</h2>
           </div>
           <div className="koe-group-body">
-            {sw("avoid", "Evitar áreas de risco alto", "Mostra um caminho alternativo quando houver")}
-            <Row label="Priorizar caminhos com no máximo" hint="de caminhada no total. Se não der, o app avisa.">
-              <button type="button" className="koe-value" onClick={() => onChange({ ...s, walk: (s.walk + 1) % WALKS.length })}>
+            {sw("avoid", "Evitar áreas de risco alto", INFO.avoid)}
+            <Row label="Tempo máximo a pé" info={INFO.walk}>
+              <button type="button" className="koe-value" aria-label={`Tempo máximo a pé: ${WALKS[s.walk]}. Toque para mudar`} onClick={() => onChange({ ...s, walk: (s.walk + 1) % WALKS.length })}>
                 {WALKS[s.walk]}
               </button>
             </Row>
-            <Row label="Meios que eu uso" />
+            <Row label="Transportes que eu uso" info={INFO.modes} />
             <div className="koe-chips koe-row-pad">
               {(Object.keys(MODE_NAMES) as (keyof typeof MODE_NAMES)[]).map((k) => (
                 <button key={k} type="button" aria-pressed={s.modes[k]} className={`koe-toggle ${s.modes[k] ? "on" : ""}`} onClick={() => onChange({ ...s, modes: { ...s.modes, [k]: !s.modes[k] } })}>
@@ -127,15 +175,13 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
                 </button>
               ))}
             </div>
-            {sw("access", "Rotas acessíveis", "Prefere elevador e evita escadas")}
-            <button type="button" className="koe-row koe-row-link" onClick={onBairros}>
-              <span className="koe-row-text">
-                <span className="koe-row-label">Meus bairros</span>
-                <span className="koe-row-hint">Botafogo, Centro, Tijuca e vizinhos</span>
+            {sw("access", "Rotas acessíveis", INFO.access)}
+            <Row label="Meus bairros" value={bairros.length ? bairros.join(", ") : "Nenhum marcado"} info={INFO.bairros} onClick={onBairros}>
+              <span aria-hidden="true" className="koe-chev">
+                ›
               </span>
-              <span aria-hidden="true">›</span>
-            </button>
-            {sw("nearRoutes", "Incluir bairros no caminho das minhas rotas", "Ex.: Flamengo, Catete e Glória, no caminho do trabalho")}
+            </Row>
+            {sw("nearRoutes", "Incluir bairros no caminho das minhas rotas", INFO.nearRoutes)}
           </div>
         </section>
 
@@ -144,10 +190,10 @@ export function Ajustes({ settings, onChange, onBairros }: { settings: Settings;
             <h2>App</h2>
           </div>
           <div className="koe-group-body">
-            {sw("dark", "Tema escuro", "Noite carioca: fundo escuro, mesmas cores das linhas")}
-            {sw("push", "Notificações no celular")}
-            {sw("bigText", "Texto maior")}
-            {sw("loc", "Usar minha localização", "Para achar pontos perto de você")}
+            {sw("dark", "Tema escuro", INFO.dark)}
+            {sw("bigText", "Letras maiores", INFO.bigText)}
+            {sw("push", "Notificações no celular", INFO.push)}
+            {sw("loc", "Usar minha localização", INFO.loc)}
           </div>
         </section>
         <p className="koe-note">koé · versão de demonstração.</p>
