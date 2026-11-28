@@ -1,0 +1,192 @@
+import { describe, expect, it } from "vitest";
+import type { EventRecord } from "@/domain/types";
+import {
+  buildClosureBody,
+  buildDecisionBody,
+  buildManualEventBody,
+  evidenceToRio,
+  formatRioClock,
+  initialDecisionDraft,
+  localInputToRioIso,
+  previewFinalText,
+  replaySteps,
+  toRioIso,
+  triageSource,
+  type DecisionDraft,
+} from "./format";
+
+function record(overrides: { recommendation?: "avisar" | "nao_avisar"; location?: boolean; suggestedText?: string } = {}): EventRecord {
+  const recommendation = overrides.recommendation ?? "avisar";
+  return {
+    event: {
+      id: "EVT-1",
+      detectedAt: "2026-11-21T14:08:00Z",
+      kind: "comboio",
+      line: "483",
+      description: "Dois ônibus da 483 juntos",
+      evidence: "GPS SMTR: A às 14:05:12Z e B às 14:06:40Z",
+      confidence: 0.8,
+      detector: "regras-gps-v1",
+      ...(overrides.location !== false && { location: { lat: -22.91, lng: -43.18 } }),
+    },
+    triage: {
+      evaluatedAt: "2026-11-28T18:00:00Z",
+      model: "claude-haiku-5-5",
+      confidence: 0.7,
+      recommendation,
+      suggestedText: overrides.suggestedText ?? (recommendation === "avisar" ? "Linha 483 com intervalo irregular" : ""),
+      justification: "porque sim",
+    },
+  };
+}
+
+const draft = (r: EventRecord, patch: Partial<DecisionDraft> = {}): DecisionDraft => ({ ...initialDecisionDraft(r), ...patch });
+
+describe("horário do Rio", () => {
+  it("converte UTC para BRT", () => {
+    expect(formatRioClock("2026-11-21T14:08:00Z")).toBe("11:08");
+  });
+
+  it("monta ISO com fuso -03:00", () => {
+    expect(toRioIso(Date.parse("2026-11-21T14:10:00Z"))).toBe("2026-11-21T11:10:00-03:00");
+    expect(localInputToRioIso("2026-11-28T19:30")).toBe("2026-11-28T19:30:00-03:00");
+    expect(localInputToRioIso("")).toBeUndefined();
+  });
+
+  it("gera os instantes da janela do replay com as pontas", () => {
+    const steps = replaySteps("2026-11-21T10:20:00-03:00", "2026-11-21T11:30:00-03:00");
+    expect(steps[0]).toBe("2026-11-21T10:20:00-03:00");
+    expect(steps.at(-1)).toBe("2026-11-21T11:30:00-03:00");
+    expect(steps).toContain("2026-11-21T11:10:00-03:00");
+    expect(steps).toHaveLength(15);
+  });
+
+  it("troca os relógios UTC da evidência pelo horário do Rio", () => {
+    expect(evidenceToRio("GPS SMTR: A às 14:05:12Z e B às 02:06:40Z")).toBe("GPS SMTR: A às 11:05:12 e B às 23:06:40");
+  });
+});
+
+describe("selo da triagem", () => {
+  it("nunca chama a regra de IA", () => {
+    expect(triageSource("regra-triagem-v1")).toEqual({ label: "Regra (fallback)", isAi: false });
+    expect(triageSource("gemini-4-neon")).toEqual({ label: "Triagem IA", isAi: true });
+  });
+});
+
+describe("previewFinalText segue a tabela do README", () => {
+  const base = { suggestedText: "sugerido", description: "descrição", text: "meu texto" };
+  it.each([
+    ["aceitou", "avisar", "sugerido"],
+    ["aceitou", "nao_avisar", ""],
+    ["ajustou", "avisar", "meu texto"],
+    ["ajustou", "nao_avisar", "meu texto"],
+    ["rejeitou", "avisar", ""],
+    ["rejeitou", "nao_avisar", "meu texto"],
+  ] as const)("%s + IA %s → %j", (verdict, recommendation, expected) => {
+    expect(previewFinalText({ ...base, verdict, recommendation })).toBe(expected);
+  });
+
+  it("aceitar sem texto sugerido publica a descrição; rejeitar nao_avisar sem texto também", () => {
+    expect(previewFinalText({ ...base, suggestedText: "", verdict: "aceitou", recommendation: "avisar" })).toBe("descrição");
+    expect(previewFinalText({ ...base, text: " ", verdict: "rejeitou", recommendation: "nao_avisar" })).toBe("descrição");
+  });
+});
+
+describe("buildDecisionBody", () => {
+  it("aceitar manda só verdict e operator", () => {
+    const r = record();
+    expect(buildDecisionBody(r, draft(r, { verdict: "aceitou", text: "ignorado" }), " Ana ")).toEqual({
+      ok: true,
+      body: { verdict: "aceitou", operator: "Ana" },
+    });
+  });
+
+  it("ajustar exige texto", () => {
+    const r = record();
+    expect(buildDecisionBody(r, draft(r, { verdict: "ajustou", text: "  " }), "Ana").ok).toBe(false);
+    expect(buildDecisionBody(r, draft(r, { verdict: "ajustou", text: "Novo aviso" }), "Ana")).toEqual({
+      ok: true,
+      body: { verdict: "ajustou", operator: "Ana", text: "Novo aviso" },
+    });
+  });
+
+  it("exige operador", () => {
+    const r = record();
+    expect(buildDecisionBody(r, draft(r), "  ")).toEqual({ ok: false, error: "Informe o nome do operador." });
+  });
+
+  it("interdição com local do evento manda raio, modos e fim", () => {
+    const r = record();
+    const d = draft(r, { verdict: "aceitou", withClosure: true });
+    d.closure = { ...d.closure, modes: ["bus", "vlt"], endsAt: "2026-11-28T19:00" };
+    expect(buildDecisionBody(r, d, "Ana")).toEqual({
+      ok: true,
+      body: {
+        verdict: "aceitou",
+        operator: "Ana",
+        closure: { radiusMeters: 200, modes: ["bus", "vlt"], location: { lat: -22.91, lng: -43.18 }, endsAt: "2026-11-28T19:00:00-03:00" },
+      },
+    });
+  });
+
+  it("recusa interdição quando a decisão não publica aviso", () => {
+    const r = record();
+    const result = buildDecisionBody(r, draft(r, { verdict: "rejeitou", withClosure: true }), "Ana");
+    expect(result.ok).toBe(false);
+  });
+
+  it("recusa interdição sem local e raio acima de 5000", () => {
+    const noLoc = record({ location: false });
+    expect(buildDecisionBody(noLoc, draft(noLoc, { verdict: "aceitou", withClosure: true }), "Ana").ok).toBe(false);
+    const r = record();
+    const d = draft(r, { verdict: "aceitou", withClosure: true });
+    d.closure = { ...d.closure, radiusMeters: "6000" };
+    expect(buildDecisionBody(r, d, "Ana").ok).toBe(false);
+  });
+
+  it("rejeitar uma recomendação nao_avisar pode publicar texto próprio", () => {
+    const r = record({ recommendation: "nao_avisar" });
+    expect(initialDecisionDraft(r).verdict).toBe("aceitou");
+    expect(buildDecisionBody(r, draft(r, { verdict: "rejeitou", text: "Avisar mesmo assim" }), "Ana")).toEqual({
+      ok: true,
+      body: { verdict: "rejeitou", operator: "Ana", text: "Avisar mesmo assim" },
+    });
+  });
+});
+
+describe("buildManualEventBody", () => {
+  const empty = { kind: "interdicao" as const, line: "", description: "", evidence: "", vehicleId: "", stopId: "", lat: "", lng: "" };
+
+  it("omite opcionais vazios", () => {
+    expect(buildManualEventBody({ ...empty, line: "483", description: " Rua fechada " })).toEqual({
+      ok: true,
+      body: { kind: "interdicao", line: "483", description: "Rua fechada" },
+    });
+  });
+
+  it("exige descrição e lat/lng completos", () => {
+    expect(buildManualEventBody(empty).ok).toBe(false);
+    expect(buildManualEventBody({ ...empty, description: "x", lat: "-22.9" }).ok).toBe(false);
+    expect(buildManualEventBody({ ...empty, description: "x", lat: "-22.9", lng: "-43.1" })).toMatchObject({
+      ok: true,
+      body: { location: { lat: -22.9, lng: -43.1 } },
+    });
+  });
+});
+
+describe("buildClosureBody", () => {
+  const base = { kind: "operator" as const, reason: "Obra", modes: ["bus" as const], radiusMeters: "150", lat: "-22.9139", lng: "-43.185", endsAt: "" };
+
+  it("monta NewClosure com zona e aprovador", () => {
+    expect(buildClosureBody(base, "Ana")).toEqual({
+      ok: true,
+      body: { kind: "operator", reason: "Obra", modes: ["bus"], zone: { center: { lat: -22.9139, lng: -43.185 }, radiusMeters: 150 }, approvedBy: "Ana" },
+    });
+  });
+
+  it("exige motivo, modo e local", () => {
+    expect(buildClosureBody({ ...base, reason: "" }, "Ana").ok).toBe(false);
+    expect(buildClosureBody({ ...base, modes: [] }, "Ana").ok).toBe(false);
+    expect(buildClosureBody({ ...base, lat: "", lng: "" }, "Ana").ok).toBe(false);
+  });
+});
