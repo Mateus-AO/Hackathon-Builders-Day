@@ -1,4 +1,4 @@
-# Koé
+# koé
 
 Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ônibus, metrô e VLT) integrados ao monitoramento de frota da Prefeitura do Rio.
 
@@ -12,7 +12,7 @@ Aplicação web e canal de WhatsApp para rotas multimodais no Rio de Janeiro (ô
   - Mateus (`@Mateus-AO`): setup Next.js e TypeScript, agente de IA, API, webhook WAHA e deploy (`apps/web/src/app/api`, `apps/web/src/lib/chat`, `apps/web/src/domain`)
   - Theo (`@TheoAmbrosio`): modelo de previsão de chegada dos ônibus, serviço de sinais e CSVs da Trilha 1 (`apps/model`)
   - Fraga (Lucas, `@fragadmsc`): grafo GTFS em memória, motor de rotas, interdições e canal WhatsApp (`apps/web/src/lib/routing`, `apps/web/src/signals`, `apps/web/src/lib/channels/whatsapp`)
-  - Ryan (`@ry4n-felinto`): interface web do Koé, design, pitch e documentação (`apps/web/src/app/koe`)
+  - Ryan (`@ry4n-felinto`): interface web do koé, design, pitch e documentação (`apps/web/src/app/koe`)
 
 ## Problema
 
@@ -22,7 +22,7 @@ Hoje o passageiro depende de aplicativos genéricos de mapa que não removem int
 
 ## Resumo da solução
 
-O Koé conecta duas frentes no mesmo repositório:
+O koé conecta duas frentes no mesmo repositório:
 
 1. **Passageiro (Web e WhatsApp via WAHA):** o usuário escreve o trajeto em português livre. Um agente extrai origem, destino e preferências, consulta um grafo multimodal em memória (ônibus do GTFS da SMTR, MetrôRio e VLT Carioca) ponderado por sinais de atraso, risco e interdições aprovadas, e devolve até três rotas ranqueadas (**Mais rápida**, **Mais barata** e **Mais segura**) com explicação em texto.
 2. **Operação e previsão (Trilha 1, Níveis 1 a 3):** `apps/model` gera as previsões de chegada obrigatórias (`previsoes-caso-principal.csv` e `previsoes-caso-adicional.csv`) e serve sinais de atraso e risco ao roteamento via HTTP. Na camada de eventos, um detector determinístico por regras gera candidatos a partir do GPS da SMTR, um modelo de linguagem faz a triagem e um operador humano aprova, ajusta ou rejeita antes de publicar avisos e interdições que desviam as rotas imediatamente.
@@ -54,7 +54,7 @@ Nenhum candidato detectado ou triado pela IA vira aviso ao passageiro ou interdi
 
 - Na API web, um operador autenticado (`Authorization: Bearer $GESTOR_TOKEN`) registra a decisão em `POST /api/events/{id}/decision` com `verdict` (`aceitou`, `ajustou` ou `rejeitou`), `operator`, `text` opcional e `closure` opcional.
 - A decisão fica gravada e sai nos CSVs em `GET /api/events/eventos.csv` e `GET /api/events/decisoes.csv`.
-- Quando a decisão gera texto final, o aviso passa a aparecer em `GET /api/alerts` (consumido pela aba **Riscos** do Koé), dispara alerta proativo no WhatsApp via WAHA em segundo plano (`after()`) e, se trouxer `closure`, bloqueia os trechos afetados no roteamento em até 1 segundo (via Upstash Redis). O operador também pode gerenciar interdições diretas em `POST /api/closures` e `DELETE /api/closures/{id}`.
+- Quando a decisão gera texto final, o aviso passa a aparecer em `GET /api/alerts` (consumido pela aba **Riscos** do koé), dispara alerta proativo no WhatsApp via WAHA em segundo plano (`after()`) e, se trouxer `closure`, bloqueia os trechos afetados no roteamento em até 1 segundo (via Upstash Redis). O operador também pode gerenciar interdições diretas em `POST /api/closures` e `DELETE /api/closures/{id}`.
 - No fluxo offline em `apps/model/triagem_eventos.py`, o comando `revisar --operador "<nome>"` exige um terminal interativo humano para gravar `decisoes.csv`.
 - **Estado atual na `main`:** toda a API do Gestor Público está publicada no deploy e a aba **Riscos** exibe avisos e interdições reais, mas ainda não há uma tela web dedicada para o painel do Gestor nesta versão (a operação do Gestor acontece via API autenticada ou via CLI em `apps/model`).
 
@@ -91,7 +91,7 @@ O time trabalhou em paralelo com agentes de codificação (Claude Code, Codex e 
 2. Clique no campo **Para onde você vai?** (`Ex.: quero ir pra Lapa`).
 3. Digite `Quero ir pra Lapa saindo de Botafogo` (ou clique no botão de sugestão com esse texto) e envie.
 4. Confira o resultado na tela:
-   - O Koé responde confirmando origem e destino (`De Botafogo para Lapa.`) e compara as opções encontradas.
+   - O koé responde confirmando origem e destino (`De Botafogo para Lapa.`) e compara as opções encontradas.
    - Os cards abaixo exibem as rotas ranqueadas com tempo, tarifa, linhas e motivos (por exemplo, **Mais rápida · Mais segura** via **Metrô L2**, cerca de 21 min e R$ 7,50, e **Mais barata** via ônibus **LECD139**, cerca de 27 min e R$ 5,00), incluindo alertas reais do serviço de sinais (ISP-RJ e mediana histórica da SMTR).
 5. Clique em um card para ver o passo a passo por parada e a seção **Por que esta rota**.
 6. Abra a aba **Riscos** na barra de navegação para consultar interdições ativas (`GET /api/closures`) e avisos aprovados pelo Gestor (`GET /api/alerts`).
