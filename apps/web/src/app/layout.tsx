@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./koe/koe.css";
 
 export const metadata: Metadata = {
-  title: "Koé",
+  title: "koé",
   description: "Rotas de ônibus, metrô e VLT no Rio que desviam de interdições e riscos.",
 };
 
