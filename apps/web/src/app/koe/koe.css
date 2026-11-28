@@ -147,8 +147,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-screen.big { font-size: 18px; }
 .koe-screen.big .koe-row-hint, .koe-screen.big .koe-note { font-size: 15px; }
 .koe-nav { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 480px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--koe-border); background: var(--koe-surface); padding: 6px 4px calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
-.koe-nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; justify-content: center; border: 0; background: none; color: var(--koe-text-3); font-size: 12px; font-weight: 500; cursor: pointer; }
-.koe-nav button[aria-current="page"] { color: var(--koe-primary); font-weight: 700; }
+.koe-nav a { text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; justify-content: center; border: 0; background: none; color: var(--koe-text-3); font-size: 12px; font-weight: 500; cursor: pointer; }
+.koe-nav a[aria-current="page"] { color: var(--koe-primary); font-weight: 700; }
 
 .koe-hero { background: var(--koe-primary); color: #fff; padding: 20px 20px 46px; display: flex; flex-direction: column; gap: 14px; position: relative; }
 .koe-hero h1 { margin: 0; font-family: var(--koe-display); font-weight: 700; font-size: 32px; line-height: 1.05; letter-spacing: -0.02em; }
@@ -297,9 +297,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   .koe-screen, .koe-screen.no-nav { max-width: none; padding: 0 0 0 248px; min-height: 100dvh; }
   .koe-nav, .koe-nav.phone-hidden { display: flex; flex-direction: column; gap: 4px; top: 0; bottom: 0; left: 0; transform: none; width: 248px; max-width: none; border-top: 0; border-right: 1px solid var(--koe-border); padding: 24px 14px; }
   .koe-nav-logo { display: block; padding: 4px 12px 24px; }
-  .koe-nav button { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px; font-size: 15px; border-radius: 12px; }
-  .koe-nav button:hover { background: var(--koe-surface-2); }
-  .koe-nav button[aria-current="page"] { background: var(--koe-soft); }
+  .koe-nav a { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px; font-size: 15px; border-radius: 12px; }
+  .koe-nav a:hover { background: var(--koe-surface-2); }
+  .koe-nav a[aria-current="page"] { background: var(--koe-soft); }
 
   .koe-header, .koe-hero, .koe-header-plain { padding-left: max(32px, calc(50% - 540px)); padding-right: max(32px, calc(50% - 540px)); }
   .koe-hero { padding-top: 32px; padding-bottom: 60px; }
@@ -314,7 +314,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
   .view-busca .koe-main { max-width: 1144px; }
   .koe-turns { max-width: 720px; }
   .koe-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-  .view-rotas .koe-cards { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+  .view-minhas-rotas .koe-cards { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
   .koe-main-route { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .koe-main-route > .koe-card-kicker, .koe-main-route > .koe-sim { grid-column: 1 / -1; }
   .koe-route-title { flex-direction: row; align-items: center; gap: 12px; font-size: 32px; }
@@ -339,9 +339,9 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .koe-switch span { background: #ffffff; }
 :root[data-theme="dark"] .koe-card-kicker, :root[data-theme="dark"] .koe-link, :root[data-theme="dark"] .koe-value,
 :root[data-theme="dark"] .koe-btn.dashed, :root[data-theme="dark"] .koe-seg button[aria-pressed="true"],
-:root[data-theme="dark"] .koe-nav button[aria-current="page"], :root[data-theme="dark"] .koe-chip.static { color: var(--koe-primary-ink); }
+:root[data-theme="dark"] .koe-nav a[aria-current="page"], :root[data-theme="dark"] .koe-chip.static { color: var(--koe-primary-ink); }
 :root[data-theme="dark"] .koe-seg button[aria-pressed="true"] { background: var(--koe-surface); }
-:root[data-theme="dark"] .koe-nav button[aria-current="page"] { background: var(--koe-chip); }
+:root[data-theme="dark"] .koe-nav a[aria-current="page"] { background: var(--koe-chip); }
 :root[data-theme="dark"] .koe-chip.static { background: var(--koe-chip); }
 :root[data-theme="dark"] .koe-node.end { border-color: var(--koe-surface); }
 
