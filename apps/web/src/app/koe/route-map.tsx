@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AvoidedClosureInfo, LatLng, Place, RankedRoute, RouteSegment } from "@/domain/types";
+import { streetPath } from "./street-path";
 import { lineColor, lineLabel, lineShape, middleStops, modeName, placeName, rideLegs, toLegs } from "./format";
 
 const RIO_CENTER: [number, number] = [-22.9068, -43.1729];
@@ -75,6 +76,25 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
   const onSelectRef = useRef(onSelectRoute);
   onSelectRef.current = onSelectRoute;
   const [failed, setFailed] = useState(false);
+  const [streets, setStreets] = useState<{ routeId: string; paths: Record<string, [number, number][]> }>({ routeId: "", paths: {} });
+
+  // Traçado pelas ruas para os trechos a pé e de ônibus; chega depois e substitui a linha reta.
+  useEffect(() => {
+    let cancelled = false;
+    setStreets({ routeId: route.id, paths: {} });
+    for (const leg of toLegs(route.segments)) {
+      const mode = leg.first.mode;
+      if (mode !== "walk" && mode !== "bus") continue;
+      const stops = [leg.first.from.location, ...leg.segments.map((s) => s.to.location)];
+      void streetPath(mode === "walk" ? "foot" : "car", stops).then((path) => {
+        if (cancelled || !path) return;
+        setStreets((cur) => (cur.routeId === route.id ? { routeId: route.id, paths: { ...cur.paths, [leg.key]: path } } : cur));
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [route]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,7 +163,8 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
       const legs = toLegs(route.segments);
       for (const leg of legs) {
         const first = leg.first;
-        const pts = leg.segments.flatMap((seg, i) => (i === 0 ? segmentLatLngs(seg) : segmentLatLngs(seg).slice(1)));
+        const straight = leg.segments.flatMap((seg, i) => (i === 0 ? segmentLatLngs(seg) : segmentLatLngs(seg).slice(1)));
+        const pts = (streets.routeId === route.id && streets.paths[leg.key]) || straight;
         boundsPoints.push(...pts);
         const shape = lineShape(first.mode);
         if (shape === "walk") {
@@ -239,7 +260,7 @@ export function RouteMap({ route, alternatives, origin, destination, avoidedClos
     return () => {
       cancelled = true;
     };
-  }, [route, alternatives, origin, destination, avoidedClosures]);
+  }, [route, alternatives, origin, destination, avoidedClosures, streets]);
 
   useEffect(() => {
     return () => {
