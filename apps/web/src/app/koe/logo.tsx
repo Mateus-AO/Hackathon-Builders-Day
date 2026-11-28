@@ -16,3 +16,12 @@ export function KoeLogo({ color = "#ffffff", height = 32 }: { color?: string; he
     </svg>
   );
 }
+
+/** O mesmo logo como string SVG, para ícones e imagens de compartilhamento (ImageResponse). */
+export function koeLogoSvg(color = "#ffffff", background?: string): string {
+  const paths = LETTERS.map((l) => `<path transform="${l.transform}" d="${l.d}" fill="${l.accent ? KOE_YELLOW : color}"/>`).join("");
+  if (!background) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 90">${paths}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220"><rect width="220" height="220" rx="48" fill="${background}"/><g transform="translate(0 65)">${paths}</g></svg>`;
+}
+
+export const koeLogoDataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
