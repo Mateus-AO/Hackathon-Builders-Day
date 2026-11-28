@@ -78,6 +78,19 @@ describe("fluxo de triagem e decisão", () => {
     await expect(decideEvent(event.id, { verdict: "rejeitou", operator: "Ana" }, { store, closures })).rejects.toMatchObject({ status: 409 });
   });
 
+  it("duas decisões ao mesmo tempo criam uma interdição só", async () => {
+    const store = createMemoryEventStore();
+    const closures = createMemoryClosureStore();
+    const { event } = await addManualEvent(
+      { kind: "interdicao", line: "", description: "Via fechada", evidence: "Relato", location: { lat: -22.91, lng: -43.19 } },
+      { store, models: [model] },
+    );
+    const input = { verdict: "aceitou" as const, operator: "Ana", closure: { radiusMeters: 150, modes: ["bus" as const] } };
+    const results = await Promise.allSettled([1, 2].map(() => decideEvent(event.id, input, { store, closures })));
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await closures.list()).toHaveLength(1);
+  });
+
   it("rejeitar um aviso não publica nada", async () => {
     const store = createMemoryEventStore();
     const { event } = await addManualEvent(

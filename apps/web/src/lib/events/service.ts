@@ -12,9 +12,7 @@ export type EventDeps = { store: EventStore; models: readonly TriageModel[]; log
 
 async function triageAndSave(events: TransitEvent[], { store, models, log }: EventDeps): Promise<EventRecord[]> {
   const triages = await triageEvents(events, models, { log });
-  const records = events.map((event, i) => ({ event, triage: triages[i]! }));
-  for (const record of records) await store.put(record);
-  return records;
+  return Promise.all(events.map((event, i) => store.create({ event, triage: triages[i]! })));
 }
 
 /** Roda o detector no replay e tria só o que ainda não está no store. */
@@ -73,7 +71,7 @@ export class DecisionError extends Error {
   }
 }
 
-export async function decideEvent(
+async function decide(
   id: string,
   input: z.infer<typeof decisionSchema>,
   { store, closures, now = new Date() }: { store: EventStore; closures: ClosureStore; now?: Date },
@@ -103,7 +101,8 @@ export async function decideEvent(
     const modes: SegmentMode[] = [...new Set(input.closure.modes)];
     const closure = await closures.add({
       kind: "operator",
-      reason: finalText.slice(0, 200),
+      // A interdição vale no roteamento ao vivo: o passageiro precisa saber que veio de replay.
+      reason: `${event.detector === "manual" ? "" : `[Replay ${event.detectedAt.slice(0, 10)}] `}${finalText}`.slice(0, 200),
       modes,
       zone: { center, radiusMeters: input.closure.radiusMeters },
       ...(input.closure.endsAt && { endsAt: input.closure.endsAt }),
@@ -115,4 +114,16 @@ export async function decideEvent(
   const decided = { ...record, decision };
   await store.put(decided);
   return decided;
+}
+
+/** Uma decisão por evento, mesmo com dois pedidos ao mesmo tempo. */
+export async function decideEvent(...args: Parameters<typeof decide>): Promise<EventRecord> {
+  const [id, , { store }] = args;
+  if (!(await store.claim(id))) throw new DecisionError("Evento já decidido ou em decisão", 409);
+  try {
+    return await decide(...args);
+  } catch (error) {
+    await store.release(id);
+    throw error;
+  }
 }

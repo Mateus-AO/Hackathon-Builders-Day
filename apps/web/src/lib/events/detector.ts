@@ -136,7 +136,13 @@ export function detectEvents(replay: Replay, at: number): TransitEvent[] {
       if (intervals.length >= 3) {
         const usual = median(intervals);
         if (current >= 600 && current > 2 * usual) {
-          propose(shapeId, {
+          // O shape_id do GPS troca de sentido: outro ônibus da linha visto no ponto depois desmente o buraco.
+          const seenSince = replay.records.some(
+            ([vehicle, t, received, la, ln]) =>
+              vehicle !== last.vehicle && t > last.t + 60 && t < at && received < at &&
+              distanceMeters({ lat: la, lng: ln }, location) <= MAX_OFF_SHAPE_M,
+          );
+          if (!seenSince) propose(shapeId, {
             ...base,
             kind: "buraco",
             description: `${minutes(current)} min sem ônibus da linha ${replay.line} no ponto ${name}, sentido ${shape.headsign}. A mediana é ${minutes(usual)} min.`,
@@ -169,12 +175,15 @@ export function detectEvents(replay: Replay, at: number): TransitEvent[] {
           confidence: Math.min(0.85, 0.35 + span / 900),
         });
       }
-      if (recent.every((p) => p.off > 300)) {
+      // Longe de todos os traçados da linha (não só do informado) e andando: parado longe é garagem.
+      const offRoute = () => recent.every((p) => [...paths.values()].every((other) => project(other, p.location).off > 300));
+      const moving = recent.some((p) => distanceMeters(p.location, first.location) > 300);
+      if (recent.every((p) => p.off > 300) && moving && offRoute()) {
         propose(shapeId, {
           kind: "desvio",
           vehicleId: vehicle,
           location: last.location,
-          description: `Ônibus ${vehicle} (${where}) a mais de 300 m do traçado por ${minutes(span)} min.`,
+          description: `Ônibus ${vehicle} (linha ${replay.line}) a mais de 300 m dos traçados da linha por ${minutes(span)} min.`,
           evidence,
           confidence: 0.55,
         });
