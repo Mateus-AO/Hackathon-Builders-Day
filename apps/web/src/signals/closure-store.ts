@@ -59,7 +59,7 @@ let memoryStore: ClosureStore | undefined;
 let redisStore: { configKey: string; store: ClosureStore } | undefined;
 
 /** Nomes da integração Upstash na Vercel (`KV_*`) ou do próprio Upstash. */
-function redisConfig(env: Record<string, string | undefined>): { url: string; token: string } | undefined {
+export function redisConfig(env: Record<string, string | undefined>): { url: string; token: string } | undefined {
   for (const [urlVar, tokenVar] of [
     ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
     ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],

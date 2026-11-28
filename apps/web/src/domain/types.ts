@@ -105,3 +105,44 @@ export type Closure = {
 
 /** O que o Gestor Público envia para criar uma interdição. */
 export type NewClosure = Omit<Closure, "id" | "createdAt">;
+
+export type ChatChannel = "web" | "whatsapp";
+
+/** Mensagem do passageiro para `handleChatMessage`, vinda de qualquer canal. */
+export type ChatRequest = {
+  channel: ChatChannel;
+  /** Cookie anônimo na web, telefone no WhatsApp. Chave da conversa em andamento. */
+  userId: string;
+  /** Até 500 caracteres. */
+  text: string;
+  /** GPS do passageiro, se compartilhou. Vira a origem quando ela falta no texto. */
+  location?: LatLng;
+};
+
+/**
+ * O que a tela ou o WhatsApp devem fazer com a resposta:
+ * - `need_origin` / `need_destination`: pedir o que falta (na web, `need_origin` mostra o botão de GPS).
+ * - `not_found`: um lugar citado não foi reconhecido.
+ * - `routes`: pedido completo; `routes` traz as rotas (pode vir vazio se não há caminho).
+ * - `unavailable`: o roteamento falhou agora; tentar de novo.
+ * - `saved_routine`: reservado para a issue de rotinas; ainda não é emitido.
+ */
+export type ChatStatus = "need_origin" | "need_destination" | "not_found" | "routes" | "unavailable" | "saved_routine";
+
+/** Quem escreveu a resposta: a ponte para o CLI, o AI Gateway ou o modo demo, sem modelo. */
+export type AgentSource = "bridge" | "gateway" | "demo";
+
+/** Bloqueio que a rota desviou, para o mapa. */
+export type AvoidedClosureInfo = { segmentId: string; location: LatLng; reasons: readonly string[] };
+
+export type ChatResponse = {
+  status: ChatStatus;
+  /** Texto puro (sem HTML nem markdown), pronto para mostrar ou mandar no WhatsApp. */
+  message: string;
+  /** O que foi entendido, quando o pedido está completo. */
+  request?: RouteRequest;
+  /** Vazio fora de `routes`. */
+  routes: RankedRoute[];
+  avoidedClosures: AvoidedClosureInfo[];
+  sources: { agent: AgentSource; signals: TransitSignalProvider["source"] };
+};

@@ -1,0 +1,141 @@
+import type { AgentSource, ChatRequest, ChatResponse, ChatStatus, Place, RouteRequest } from "@/domain/types";
+import { planRoutesDetailed, type RoutingResult } from "@/lib/routing";
+import { AgentChain, type ChainLink } from "./agent/chain";
+import { isInRio, lookupPlace } from "./places";
+import { toPlainText, type Draft, type PlaceMention } from "./schema";
+import type { ChatStore } from "./store";
+
+export type ChatDeps = {
+  store: ChatStore;
+  links: readonly ChainLink[];
+  planRoutes?: (request: RouteRequest) => Promise<RoutingResult>;
+  now?: () => Date;
+  log?: (line: string) => void;
+  /** Origem dos sinais para respostas sem rota; nas com rota vale a do roteamento. */
+  signalSource?: "stub" | "remote";
+};
+
+/** Agora no fuso do Rio (UTC-3, sem horário de verão desde 2019). */
+function rioNow(now: Date): string {
+  return new Date(now.getTime() - 3 * 3600_000).toISOString().replace(/\.\d{3}Z$/, "-03:00");
+}
+
+type Resolved = { place: Place } | { missing: string };
+
+/**
+ * Dicionário primeiro; a coordenada do modelo só entra se o nome não estiver
+ * no dicionário e cair dentro do município do Rio.
+ */
+function resolve(mention: PlaceMention): Resolved {
+  const known = lookupPlace(mention.name);
+  if (known) return { place: known };
+  if (mention.lat !== null && mention.lng !== null) {
+    const location = { lat: mention.lat, lng: mention.lng };
+    if (isInRio(location)) return { place: { name: mention.name, location } };
+  }
+  return { missing: mention.name };
+}
+
+
+/**
+ * Uma mensagem do passageiro, de qualquer canal. Nunca rejeita: falha do Redis
+ * vira conversa sem memória e falha do roteamento vira `unavailable`.
+ */
+export async function handleChatMessage(input: ChatRequest, deps: ChatDeps): Promise<ChatResponse> {
+  const { store, links, planRoutes = (r) => planRoutesDetailed(r), now = () => new Date(), log = () => {} } = deps;
+  const reply = (status: ChatStatus, message: string, agent: AgentSource, extra: Partial<ChatResponse> = {}): ChatResponse => ({
+    status,
+    message: toPlainText(message),
+    routes: [],
+    avoidedClosures: [],
+    sources: { agent, signals: deps.signalSource ?? "stub" },
+    ...extra,
+  });
+  const key = `${input.channel}:${input.userId}`;
+  const draft: Draft = (await store.getDraft(key)) ?? {};
+  const chain = new AgentChain(links, log);
+
+  const extracted = await chain.run("extract", (p, signal) => p.extract({ text: input.text, awaiting: draft.awaiting }, signal));
+  let agent = extracted.source;
+  const { origin, destination, preferences } = extracted.value;
+
+  const next: Draft = { origin: draft.origin, destination: draft.destination, preferences: draft.preferences };
+  if (preferences.length) next.preferences = preferences;
+  const missingNames: string[] = [];
+  for (const [slot, mention] of [
+    ["origin", origin],
+    ["destination", destination],
+  ] as const) {
+    if (!mention) continue;
+    const resolved = resolve(mention);
+    if ("place" in resolved) next[slot] = resolved.place;
+    else missingNames.push(resolved.missing);
+  }
+
+  if (missingNames.length) {
+    next.awaiting = !next.destination ? "destination" : !next.origin ? "origin" : undefined;
+    await store.setDraft(key, next);
+    return reply(
+      "not_found",
+      `Não encontrei "${missingNames.join('" nem "')}" no Rio. Pode dizer um bairro, estação ou ponto próximo?`,
+      agent,
+    );
+  }
+
+  if (!next.origin && input.location && isInRio(input.location)) {
+    next.origin = { name: "Sua localização", location: input.location };
+  }
+
+  if (!next.destination) {
+    next.awaiting = "destination";
+    await store.setDraft(key, next);
+    const prefix = next.origin ? `Saindo de ${next.origin.name}. ` : "";
+    return reply("need_destination", `${prefix}Para onde você quer ir?`, agent);
+  }
+  if (!next.origin) {
+    next.awaiting = "origin";
+    await store.setDraft(key, next);
+    return reply(
+      "need_origin",
+      `Indo para ${next.destination.name}. De onde você sai? Pode mandar um bairro, uma estação ou compartilhar sua localização.`,
+      agent,
+    );
+  }
+
+  const request: RouteRequest = {
+    origin: next.origin,
+    destination: next.destination,
+    departAt: rioNow(now()),
+    ...(next.preferences?.length ? { preferences: next.preferences } : {}),
+  };
+  let result: RoutingResult;
+  try {
+    result = await planRoutes(request);
+  } catch (error) {
+    log(`roteamento falhou (${error instanceof Error ? error.name : "erro"})`);
+    return reply("unavailable", "Não consegui calcular rotas agora. Tente de novo em instantes.", agent, { request });
+  }
+
+  const explained = await chain.run("explain", (p, signal) =>
+    p.explain(
+      {
+        request: { ...request, origin: next.origin!, destination: next.destination! },
+        routes: result.routes,
+        avoidedClosures: result.avoidedClosures,
+        signalSource: result.signalSource,
+      },
+      signal,
+    ),
+  );
+  agent = explained.source;
+  await store.setDraft(key, undefined);
+
+  // Sempre diz o que entendeu, para o passageiro corrigir um lugar errado.
+  const understood = `De ${next.origin.name ?? "origem"} para ${next.destination.name ?? "destino"}.`;
+  return reply("routes", `${understood}\n${explained.value}`, agent, {
+    request,
+    routes: result.routes,
+    avoidedClosures: result.avoidedClosures.map((c) => ({ segmentId: c.segmentId, location: c.location, reasons: c.reasons })),
+    sources: { agent, signals: result.signalSource },
+  });
+}
