@@ -15,13 +15,13 @@ Cada etapa abaixo aponta para o código e para os termos do [GLOSSARY.md](../GLO
 
 | Camada | O que faz | Dono | Onde fica |
 |---|---|---|---|
-| **1. Passageiro** | Web app e WhatsApp (WAHA). Recebe pedidos como "Quero ir da Tijuca pro Centro". | Ryan (web), Mateus (WAHA) | `apps/web/src/app`, webhook `/api/channels/whatsapp/webhook` |
-| **2. Gestor Público** | Painel do gestor. Mostra as chegadas previstas e registra eventos. | Ryan | `apps/web/src/app` |
-| **API Orchestrator (Next.js)** | **Agente de IA:** extrai origem e destino do texto livre. **Triagem de eventos (IA):** sugere alertas, e o gestor aprova. | Mateus | `apps/web/src/app/api`, `apps/web/src/lib/agent` |
+| **1. Passageiro** | Web app e WhatsApp (WAHA). Recebe pedidos como "Quero ir da Tijuca pro Centro". | Ryan (web), Mateus (WAHA) | `apps/web/src/app/(koe)`, `apps/web/src/app/koe`, `apps/web/src/lib/channels/whatsapp` |
+| **2. Gestor Público** | Painel do gestor. Registra eventos e interdições e aprova os alertas triados. | Ryan | `apps/web/src/app/gestor` |
+| **API Orchestrator (Next.js)** | **Agente de IA:** extrai origem e destino do texto livre. **Triagem de eventos (IA):** sugere alertas, e o gestor aprova. | Mateus | `apps/web/src/app/api` (chat, routes, events, closures, alerts), `apps/web/src/lib/chat/agent`, `apps/web/src/lib/events/triage.ts` |
 | **Motor de rotas** | Grafo GTFS do Rio em memória (ônibus, metrô e VLT), com pesos ajustados por sinais em tempo real. | Fraga | `apps/web/src/lib/routing` |
-| ↳ Previsões de chegada (ETA) | Modelo do Theo. Também gera os CSVs obrigatórios da Trilha 1. | Theo | `apps/model` |
-| ↳ Interdições e risco | Eventos aprovados pelo gestor. | Mateus (triagem), Fraga (uso no grafo) | `apps/web/src/signals` |
-| **Resposta** | Mais rápida, mais barata e mais segura, cada uma com justificativa e mapa, na web ou no WhatsApp. Alertas aprovados avisam os passageiros afetados. | Ryan | `apps/web/src/components` |
+| ↳ Previsões de chegada (ETA) | Modelo do Theo. Também gera os CSVs obrigatórios da Trilha 1. | Theo | `apps/model` (`modelo_eta.py`, `signal_service.py`) |
+| ↳ Interdições e risco | Interdições e eventos aprovados pelo gestor, mais camadas de risco por parada e trecho. | Mateus (triagem), Theo (camadas de risco), Fraga (uso no grafo) | `apps/web/src/signals`, `apps/model/external_risk.py` |
+| **Resposta** | Mais rápida, mais barata e mais segura, cada uma com justificativa e mapa, na web ou no WhatsApp. Alertas aprovados avisam os passageiros afetados. | Ryan | `apps/web/src/app/(koe)`, `apps/web/src/app/koe` |
 
 O passageiro e o gestor entram pelo mesmo orquestrador. O gestor não muda o motor de rotas diretamente: um evento aprovado vira sinal (`blocked`, `riskScore`, `reasons`) no `TransitSignalProvider`, e o motor desvia dele no próximo pedido.
 
@@ -45,7 +45,7 @@ O passageiro e o gestor entram pelo mesmo orquestrador. O gestor não muda o mot
 
 | Canal | O que recebe | Onde fica |
 |---|---|---|
-| **WhatsApp** | Texto livre e localização compartilhada. O diagrama cita áudio, mas a transcrição ficou fora do MVP ([ADR 0003](adr/0003-waha-whatsapp-channel.md)). | Gateway WAHA, que chama o webhook `/api/channels/whatsapp/webhook` |
+| **WhatsApp** | Texto livre, áudio (transcrito em `lib/channels/whatsapp/transcribe.ts`) e localização compartilhada. | Gateway WAHA, que chama o webhook `/api/channels/whatsapp/webhook` |
 | **Site/app** | GPS do celular e busca no mapa. | App Next.js em `apps/web` |
 
 Os dois canais usam o mesmo orquestrador no backend. Nenhuma lógica de agente ou de roteamento fica duplicada por canal. No glossário, cada canal é um **Channel**.
@@ -65,7 +65,7 @@ type RouteRequest = {
 
 **Sem origem:** o agente pede a localização no WhatsApp. No app, ele usa o GPS do celular. Só depois disso o pedido segue para o motor de rotas.
 
-Dono: Mateus (`apps/web/src/lib/agent`, `apps/web/src/app/api`).
+Dono: Mateus (`apps/web/src/lib/chat/agent`, `apps/web/src/app/api/chat`).
 
 ### 3. Motor de rotas
 
@@ -97,7 +97,7 @@ O provedor junta três fontes:
 - **Mapa de risco:** ocorrências por trecho e por horário, por exemplo o histórico de desvios de linhas por violência.
 - **Previsão de chegada:** o modelo do Theo prevê a chegada dos ônibus a partir do GPS da SMTR e do GTFS e gera o `delaySeconds` de cada trecho.
 
-Sem `TRANSIT_SIGNAL_URL`, o provedor usa zonas **simuladas** em [`samples.ts`](../apps/web/src/signals/samples.ts), como a "Rua do Riachuelo interditada na Lapa". Todo motivo simulado começa com `Simulado:`, e a interface precisa avisar o passageiro. O contrato do serviço remoto está em [`apps/web/README.md`](../apps/web/README.md).
+Com `TRANSIT_SIGNAL_URL`, o provedor chama o serviço do Theo (`apps/model/signal_service.py`), que devolve atraso e risco, e junta as interdições aprovadas pelo gestor (`signals/closures.ts`, `signals/combine.ts`). Sem essa variável, ele usa zonas **simuladas** em [`samples.ts`](../apps/web/src/signals/samples.ts), e todo motivo simulado começa com `Simulado:`. O contrato do serviço remoto está em [`apps/web/README.md`](../apps/web/README.md).
 
 ### 5. Dados da Prefeitura e modelos
 
@@ -134,18 +134,10 @@ Quando uma interdição grave ou um evento aprovado pelo operador afeta uma linh
 
 A seta tracejada no diagrama sai dos dados. No produto, um alerta só sai depois da **triagem do operador** no modo Gestor Público: o evento é detectado ou registrado (`eventos.csv`), a IA classifica e o operador aprova, edita ou rejeita (`decisoes.csv`). O evento aprovado também passa a bloquear o trecho no roteamento.
 
-## Diferenças entre os diagramas e o repositório
+## Notas sobre os diagramas
 
-A arquitetura atual já resolve três pontos do fluxo do passageiro: o modo Gestor Público aparece, o modelo do Theo é de previsão de chegada, e "Zueverton" saiu da lista de pessoas. Ainda falta alinhar:
-
-| Ponto | Diagramas | Repositório hoje (`main`) |
-|---|---|---|
-| Origem do risco | O fluxo do passageiro tem um **mapa de risco** próprio (ocorrências por trecho e horário). A arquitetura atual diz só "eventos aprovados pelo gestor". | O `TransitSignalProvider` aceita qualquer fonte de `riskScore`. Falta decidir se o histórico de desvios por violência entra como mapa de risco ou como evento do gestor. |
-| Dados de interdição e risco | Dados reais e eventos aprovados | Ainda são zonas simuladas em `signals/samples.ts` (todo motivo começa com `Simulado:`). O painel do gestor e a triagem ainda não estão na `main`. |
-| ETA no motor | ETA do Theo dentro do motor de rotas | O motor já soma `delaySeconds` dos sinais, mas `apps/model` ainda não existe na `main`. |
-| Agente de IA e API | Camada do orquestrador | `apps/web/src/lib/agent` e as rotas de `apps/web/src/app/api` ainda não existem na `main`. Hoje só o motor de rotas e os sinais estão prontos. |
-| Áudio no WhatsApp | O fluxo do passageiro aceita áudio | Transcrição de áudio está fora do MVP ([ADR 0003](adr/0003-waha-whatsapp-channel.md)). |
-| Dono do WAHA | Não aparece | O [ADR 0003](adr/0003-waha-whatsapp-channel.md) ainda pede para confirmar com o Mateus quem cuida do WAHA. |
+- O painel do gestor (`apps/web/src/app/gestor`) registra eventos e interdições e aprova alertas. Ele ainda não mostra as chegadas previstas, embora a arquitetura atual diga que mostra.
+- O [ADR 0003](adr/0003-waha-whatsapp-channel.md) ainda lista a transcrição de áudio como adiada, mas ela já está no webhook do WhatsApp.
 
 ## Quem faz o quê
 
